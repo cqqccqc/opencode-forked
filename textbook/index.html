@@ -1,0 +1,3197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>深入 Coding Agent — 源码级架构指南</title>
+<style>
+/* ========== CSS Variables & Reset ========== */
+:root {
+  --bg-primary: #0d1117;
+  --bg-secondary: #161b22;
+  --bg-tertiary: #21262d;
+  --bg-code: #161b22;
+  --text-primary: #e6edf3;
+  --text-secondary: #8b949e;
+  --text-muted: #6e7681;
+  --accent-blue: #58a6ff;
+  --accent-green: #3fb950;
+  --accent-orange: #d29922;
+  --accent-red: #f85149;
+  --accent-purple: #bc8cff;
+  --accent-cyan: #39d353;
+  --border-color: #30363d;
+  --sidebar-width: 300px;
+  --header-height: 60px;
+  --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; font-size: 16px; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+
+/* ========== Scrollbar ========== */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* ========== Header ========== */
+.header {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: var(--header-height);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px;
+  z-index: 1000;
+  backdrop-filter: blur(12px);
+}
+
+.header-left { display: flex; align-items: center; gap: 16px; }
+
+.logo {
+  font-size: 1.2em; font-weight: 700;
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.menu-toggle {
+  background: none; border: 1px solid var(--border-color); color: var(--text-primary);
+  width: 36px; height: 36px; border-radius: 8px; cursor: pointer;
+  display: none; align-items: center; justify-content: center; font-size: 18px;
+  transition: var(--transition);
+}
+.menu-toggle:hover { background: var(--bg-tertiary); }
+
+.search-box {
+  position: relative; width: 320px;
+}
+.search-box input {
+  width: 100%; padding: 8px 12px 8px 36px;
+  background: var(--bg-tertiary); border: 1px solid var(--border-color);
+  border-radius: 8px; color: var(--text-primary); font-size: 14px;
+  outline: none; transition: var(--transition);
+}
+.search-box input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(88,166,255,0.15); }
+.search-box .search-icon {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: var(--text-muted); font-size: 14px;
+}
+
+.progress-bar {
+  position: fixed; top: var(--header-height); left: 0; right: 0;
+  height: 3px; background: var(--bg-tertiary); z-index: 999;
+}
+.progress-fill {
+  height: 100%; background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple));
+  transition: width 0.5s ease; width: 0%;
+}
+
+/* ========== Sidebar ========== */
+.sidebar {
+  position: fixed; top: var(--header-height); left: 0;
+  width: var(--sidebar-width); height: calc(100vh - var(--header-height));
+  background: var(--bg-secondary); border-right: 1px solid var(--border-color);
+  overflow-y: auto; padding: 16px 0;
+  transition: transform 0.3s ease;
+  z-index: 900;
+}
+
+.sidebar-section { margin-bottom: 8px; }
+.sidebar-section-title {
+  padding: 8px 20px; font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 20px; cursor: pointer; transition: var(--transition);
+  border-left: 3px solid transparent; color: var(--text-secondary);
+  font-size: 14px; text-decoration: none;
+}
+.nav-item:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.nav-item.active {
+  background: rgba(88,166,255,0.08); color: var(--accent-blue);
+  border-left-color: var(--accent-blue);
+}
+.nav-item.completed .nav-check {
+  color: var(--accent-green);
+}
+.nav-check { font-size: 14px; flex-shrink: 0; }
+.nav-label { flex: 1; }
+.nav-number {
+  font-size: 11px; color: var(--text-muted);
+  background: var(--bg-tertiary); padding: 2px 6px; border-radius: 4px;
+}
+
+/* ========== Main Content ========== */
+.main {
+  margin-left: var(--sidebar-width);
+  margin-top: var(--header-height);
+  padding: 40px 48px 80px;
+  max-width: 900px;
+  min-height: calc(100vh - var(--header-height));
+}
+
+.chapter { display: none; animation: fadeIn 0.4s ease; }
+.chapter.active { display: block; }
+
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+.chapter-title {
+  font-size: 2.2em; font-weight: 800; margin-bottom: 8px;
+  background: linear-gradient(135deg, var(--text-primary), var(--accent-blue));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.chapter-subtitle {
+  font-size: 1.1em; color: var(--text-secondary); margin-bottom: 32px;
+  padding-bottom: 24px; border-bottom: 1px solid var(--border-color);
+}
+
+/* ========== Content Elements ========== */
+h2 {
+  font-size: 1.5em; font-weight: 700; margin: 40px 0 16px;
+  color: var(--text-primary); display: flex; align-items: center; gap: 10px;
+}
+h2 .icon { font-size: 0.85em; }
+
+h3 {
+  font-size: 1.2em; font-weight: 600; margin: 28px 0 12px;
+  color: var(--accent-blue);
+}
+
+p { margin-bottom: 16px; color: var(--text-secondary); line-height: 1.8; }
+p strong { color: var(--text-primary); }
+
+/* Callout Boxes */
+.callout {
+  padding: 16px 20px; border-radius: 10px; margin: 20px 0;
+  border-left: 4px solid;
+}
+.callout-info { background: rgba(88,166,255,0.06); border-color: var(--accent-blue); }
+.callout-warning { background: rgba(210,153,34,0.06); border-color: var(--accent-orange); }
+.callout-success { background: rgba(63,185,80,0.06); border-color: var(--accent-green); }
+.callout-danger { background: rgba(248,81,73,0.06); border-color: var(--accent-red); }
+.callout-tip { background: rgba(188,140,255,0.06); border-color: var(--accent-purple); }
+.callout-title { font-weight: 700; margin-bottom: 6px; font-size: 0.95em; }
+.callout-body { font-size: 0.9em; color: var(--text-secondary); line-height: 1.7; }
+
+/* Code Blocks */
+.code-block {
+  position: relative; margin: 16px 0 24px; border-radius: 10px;
+  overflow: hidden; border: 1px solid var(--border-color);
+}
+.code-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 16px; background: var(--bg-tertiary);
+  font-size: 12px; color: var(--text-muted);
+}
+.code-lang { font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+.code-source { font-style: italic; color: var(--accent-blue); font-size: 11px; }
+.code-toggle {
+  background: none; border: none; color: var(--accent-blue); cursor: pointer;
+  font-size: 12px; padding: 2px 8px; border-radius: 4px;
+}
+.code-toggle:hover { background: rgba(88,166,255,0.1); }
+.code-content {
+  padding: 16px 20px; background: var(--bg-code);
+  overflow-x: auto; font-size: 13.5px; line-height: 1.6;
+  transition: max-height 0.3s ease;
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.code-content.collapsed { max-height: 200px; overflow: hidden; position: relative; }
+.code-content.collapsed::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+  height: 60px;
+  background: linear-gradient(transparent, var(--bg-code));
+}
+
+/* Syntax Colors */
+.kw { color: #ff7b72; }      /* keywords */
+.fn { color: #d2a8ff; }      /* functions */
+.str { color: #a5d6ff; }     /* strings */
+.cm { color: #6e7681; font-style: italic; }  /* comments */
+.tp { color: #79c0ff; }      /* types */
+.num { color: #79c0ff; }     /* numbers */
+.op { color: #ff7b72; }      /* operators */
+.prop { color: #e6edf3; }    /* properties */
+.punct { color: #8b949e; }   /* punctuation */
+
+/* Inline Code */
+code {
+  background: var(--bg-tertiary); padding: 2px 7px; border-radius: 4px;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 0.88em; color: var(--accent-blue);
+}
+
+/* Diagrams */
+.diagram {
+  margin: 24px 0; padding: 24px; border-radius: 12px;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+  overflow-x: auto;
+}
+.diagram-title { text-align: center; font-weight: 600; margin-bottom: 16px; color: var(--text-muted); font-size: 0.9em; }
+
+.arch-box {
+  display: inline-block; padding: 10px 18px; border-radius: 8px;
+  border: 2px solid; text-align: center; font-size: 13px; font-weight: 600;
+  margin: 4px; vertical-align: middle;
+}
+.arch-box.blue { border-color: var(--accent-blue); color: var(--accent-blue); background: rgba(88,166,255,0.06); }
+.arch-box.green { border-color: var(--accent-green); color: var(--accent-green); background: rgba(63,185,80,0.06); }
+.arch-box.purple { border-color: var(--accent-purple); color: var(--accent-purple); background: rgba(188,140,255,0.06); }
+.arch-box.orange { border-color: var(--accent-orange); color: var(--accent-orange); background: rgba(210,153,34,0.06); }
+.arch-box.red { border-color: var(--accent-red); color: var(--accent-red); background: rgba(248,81,73,0.06); }
+.arch-box.cyan { border-color: var(--accent-cyan); color: var(--accent-cyan); background: rgba(57,211,83,0.06); }
+
+.flow-diagram {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  font-family: 'JetBrains Mono', monospace; font-size: 13px;
+}
+.flow-step {
+  padding: 10px 24px; border-radius: 8px; border: 1px solid var(--border-color);
+  background: var(--bg-tertiary); white-space: nowrap;
+}
+.flow-arrow { color: var(--text-muted); font-size: 18px; }
+
+.arch-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin: 16px 0;
+}
+
+/* Comparison Table */
+.comparison-table {
+  width: 100%; border-collapse: collapse; margin: 16px 0;
+  font-size: 0.9em;
+}
+.comparison-table th {
+  padding: 10px 14px; text-align: left; background: var(--bg-tertiary);
+  border-bottom: 2px solid var(--border-color); color: var(--text-primary);
+  font-weight: 600;
+}
+.comparison-table td {
+  padding: 10px 14px; border-bottom: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+.comparison-table tr:hover td { background: rgba(88,166,255,0.03); }
+
+/* ========== Quiz Section ========== */
+.quiz-section {
+  margin: 40px 0; padding: 24px; border-radius: 12px;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+}
+.quiz-title {
+  font-size: 1.2em; font-weight: 700; margin-bottom: 20px;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.quiz-question {
+  margin-bottom: 24px; padding: 16px; border-radius: 8px;
+  background: var(--bg-tertiary); border: 1px solid transparent;
+  transition: var(--transition);
+}
+.quiz-question.correct { border-color: var(--accent-green); }
+.quiz-question.incorrect { border-color: var(--accent-red); }
+
+.quiz-prompt {
+  font-weight: 600; margin-bottom: 12px; color: var(--text-primary);
+  font-size: 0.95em;
+}
+.quiz-prompt em { color: var(--accent-orange); font-style: normal; }
+
+.quiz-options { display: flex; flex-direction: column; gap: 8px; }
+
+.quiz-option {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border-color); transition: var(--transition);
+  background: var(--bg-primary);
+}
+.quiz-option:hover { border-color: var(--accent-blue); background: rgba(88,166,255,0.04); }
+.quiz-option.selected { border-color: var(--accent-blue); background: rgba(88,166,255,0.08); }
+.quiz-option.correct-answer { border-color: var(--accent-green); background: rgba(63,185,80,0.08); }
+.quiz-option.wrong-answer { border-color: var(--accent-red); background: rgba(248,81,73,0.08); }
+
+.quiz-radio {
+  width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-color);
+  flex-shrink: 0; position: relative; transition: var(--transition);
+}
+.quiz-option.selected .quiz-radio { border-color: var(--accent-blue); }
+.quiz-option.selected .quiz-radio::after {
+  content: ''; position: absolute; top: 3px; left: 3px;
+  width: 8px; height: 8px; border-radius: 50%; background: var(--accent-blue);
+}
+.quiz-option-text { font-size: 0.9em; color: var(--text-secondary); }
+.quiz-option.correct-answer .quiz-option-text { color: var(--accent-green); }
+.quiz-option.wrong-answer .quiz-option-text { color: var(--accent-red); }
+
+.quiz-explanation {
+  margin-top: 10px; padding: 10px 14px; border-radius: 6px;
+  background: rgba(88,166,255,0.06); font-size: 0.88em; color: var(--text-secondary);
+  display: none; line-height: 1.6;
+}
+.quiz-explanation.visible { display: block; }
+
+.quiz-submit {
+  margin-top: 16px; padding: 10px 24px; border-radius: 8px;
+  background: var(--accent-blue); color: #fff; border: none; cursor: pointer;
+  font-weight: 600; font-size: 14px; transition: var(--transition);
+}
+.quiz-submit:hover { background: #4493f8; }
+.quiz-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.quiz-score {
+  margin-top: 12px; padding: 10px; border-radius: 6px; text-align: center;
+  font-weight: 600; display: none;
+}
+.quiz-score.visible { display: block; }
+.quiz-score.pass { background: rgba(63,185,80,0.1); color: var(--accent-green); }
+.quiz-score.fail { background: rgba(248,81,73,0.1); color: var(--accent-red); }
+
+/* ========== Navigation Buttons ========== */
+.chapter-nav {
+  display: flex; justify-content: space-between; margin-top: 48px;
+  padding-top: 24px; border-top: 1px solid var(--border-color);
+}
+.chapter-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 20px; border-radius: 10px; cursor: pointer;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+  color: var(--text-primary); font-size: 14px; transition: var(--transition);
+  text-decoration: none;
+}
+.chapter-btn:hover { border-color: var(--accent-blue); background: rgba(88,166,255,0.06); }
+.chapter-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.chapter-btn .arrow { font-size: 18px; }
+
+/* ========== Welcome Screen ========== */
+.welcome { text-align: center; padding: 60px 0; }
+.welcome-icon { font-size: 64px; margin-bottom: 24px; }
+.welcome-title { font-size: 2.8em; font-weight: 800; margin-bottom: 16px;
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple), var(--accent-green));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.welcome-desc { font-size: 1.2em; color: var(--text-secondary); margin-bottom: 40px; max-width: 600px; margin-left: auto; margin-right: auto; line-height: 1.8; }
+
+.start-btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 14px 36px; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+  color: #fff; font-size: 16px; font-weight: 700; border: none;
+  transition: var(--transition); box-shadow: 0 4px 24px rgba(88,166,255,0.25);
+}
+.start-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 32px rgba(88,166,255,0.35); }
+
+.features-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
+  margin-top: 48px; text-align: left;
+}
+.feature-card {
+  padding: 20px; border-radius: 10px; background: var(--bg-secondary);
+  border: 1px solid var(--border-color); transition: var(--transition);
+}
+.feature-card:hover { border-color: var(--accent-blue); transform: translateY(-2px); }
+.feature-icon { font-size: 28px; margin-bottom: 10px; }
+.feature-title { font-weight: 700; margin-bottom: 6px; font-size: 0.95em; }
+.feature-desc { font-size: 0.85em; color: var(--text-muted); line-height: 1.5; }
+
+/* ========== Search Results ========== */
+.search-results {
+  position: fixed; top: var(--header-height); right: 24px;
+  width: 380px; max-height: 400px; overflow-y: auto;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+  border-radius: 12px; padding: 8px; z-index: 1001; display: none;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+}
+.search-results.visible { display: block; }
+.search-result-item {
+  padding: 10px 14px; border-radius: 8px; cursor: pointer;
+  transition: var(--transition); margin-bottom: 2px;
+}
+.search-result-item:hover { background: var(--bg-tertiary); }
+.search-result-chapter { font-size: 11px; color: var(--accent-blue); margin-bottom: 2px; }
+.search-result-text { font-size: 13px; color: var(--text-secondary); }
+.search-result-text mark { background: rgba(88,166,255,0.2); color: var(--accent-blue); padding: 0 2px; border-radius: 2px; }
+
+/* ========== Mobile Responsive ========== */
+@media (max-width: 768px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); }
+  .menu-toggle { display: flex; }
+  .main { margin-left: 0; padding: 24px 16px 60px; }
+  .search-box { width: 180px; }
+  .features-grid { grid-template-columns: 1fr; }
+  .chapter-title { font-size: 1.6em; }
+}
+
+/* ========== Tooltip ========== */
+.tooltip {
+  position: relative; border-bottom: 1px dashed var(--accent-blue);
+  cursor: help;
+}
+.tooltip::after {
+  content: attr(data-tip); position: absolute; bottom: 100%; left: 50%;
+  transform: translateX(-50%); padding: 6px 12px; border-radius: 6px;
+  background: var(--bg-tertiary); border: 1px solid var(--border-color);
+  color: var(--text-primary); font-size: 12px; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: 0.2s;
+}
+.tooltip:hover::after { opacity: 1; }
+
+/* ========== Interactive Step-through ========== */
+.step-through { margin: 20px 0; }
+.step-tabs { display: flex; gap: 4px; margin-bottom: -1px; }
+.step-tab {
+  padding: 8px 16px; border-radius: 8px 8px 0 0; cursor: pointer;
+  background: var(--bg-tertiary); border: 1px solid var(--border-color);
+  border-bottom: none; color: var(--text-muted); font-size: 13px;
+  transition: var(--transition);
+}
+.step-tab.active { background: var(--bg-code); color: var(--accent-blue); border-bottom-color: var(--bg-code); }
+.step-content {
+  display: none; padding: 16px 20px; background: var(--bg-code);
+  border: 1px solid var(--border-color); border-radius: 0 10px 10px 10px;
+  font-family: 'JetBrains Mono', monospace; font-size: 13.5px; line-height: 1.7;
+  overflow-x: auto; white-space: pre-wrap; word-wrap: break-word;
+}
+.step-content.active { display: block; }
+
+/* ========== Badge ========== */
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 12px;
+  font-size: 11px; font-weight: 600;
+}
+.badge-blue { background: rgba(88,166,255,0.15); color: var(--accent-blue); }
+.badge-green { background: rgba(63,185,80,0.15); color: var(--accent-green); }
+.badge-orange { background: rgba(210,153,34,0.15); color: var(--accent-orange); }
+.badge-purple { background: rgba(188,140,255,0.15); color: var(--accent-purple); }
+.badge-red { background: rgba(248,81,73,0.15); color: var(--accent-red); }
+
+/* ========== Build Mini Agent Section ========== */
+.mini-agent-demo {
+  padding: 20px; border-radius: 12px; background: var(--bg-secondary);
+  border: 1px solid var(--border-color); margin: 20px 0;
+}
+.terminal-window {
+  background: #0a0a0a; border-radius: 10px; overflow: hidden; margin: 12px 0;
+  border: 1px solid #333;
+}
+.terminal-header {
+  display: flex; align-items: center; gap: 6px; padding: 8px 12px;
+  background: #1a1a1a;
+}
+.terminal-dot { width: 10px; height: 10px; border-radius: 50%; }
+.terminal-dot.red { background: #ff5f56; }
+.terminal-dot.yellow { background: #ffbd2e; }
+.terminal-dot.green { background: #27c93f; }
+.terminal-title { font-size: 11px; color: #666; margin-left: 8px; }
+.terminal-body {
+  padding: 14px 16px; font-family: 'JetBrains Mono', monospace;
+  font-size: 13px; line-height: 1.7; min-height: 120px; color: #ccc;
+  white-space: pre-wrap; word-wrap: break-word;
+}
+.terminal-prompt { color: var(--accent-green); }
+.terminal-output { color: var(--text-secondary); }
+.terminal-input {
+  background: none; border: none; color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace; font-size: 13px;
+  outline: none; width: calc(100% - 120px);
+}
+
+/* List Styles */
+ul, ol { margin: 12px 0 16px 24px; color: var(--text-secondary); }
+li { margin-bottom: 6px; line-height: 1.7; }
+li::marker { color: var(--accent-blue); }
+
+/* Conclusion Card */
+.conclusion-card {
+  padding: 24px; border-radius: 12px; margin: 32px 0;
+  background: linear-gradient(135deg, rgba(88,166,255,0.05), rgba(188,140,255,0.05));
+  border: 1px solid rgba(88,166,255,0.2);
+}
+.conclusion-card h3 { color: var(--accent-blue); margin-top: 0; }
+</style>
+</head>
+<body>
+
+<!-- ========== Header ========== -->
+<header class="header">
+  <div class="header-left">
+    <button class="menu-toggle" onclick="toggleSidebar()">&#9776;</button>
+    <span class="logo">&#x1f916; Coding Agent 深度课件</span>
+  </div>
+  <div class="search-box">
+    <span class="search-icon">&#128269;</span>
+    <input type="text" id="searchInput" placeholder="搜索课件内容..." oninput="handleSearch(this.value)" onfocus="handleSearch(this.value)" />
+  </div>
+</header>
+
+<div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+
+<!-- Search Results -->
+<div class="search-results" id="searchResults"></div>
+
+<!-- ========== Sidebar ========== -->
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-section">
+    <div class="sidebar-section-title">入门篇</div>
+    <a class="nav-item active" data-chapter="0" onclick="showChapter(0)">
+      <span class="nav-check" id="check-0">&#9744;</span>
+      <span class="nav-label">课程介绍</span>
+    </a>
+    <a class="nav-item" data-chapter="1" onclick="showChapter(1)">
+      <span class="nav-check" id="check-1">&#9744;</span>
+      <span class="nav-label">什么是 Coding Agent</span>
+      <span class="nav-number">1</span>
+    </a>
+    <a class="nav-item" data-chapter="2" onclick="showChapter(2)">
+      <span class="nav-check" id="check-2">&#9744;</span>
+      <span class="nav-label">项目概览与环境搭建</span>
+      <span class="nav-number">2</span>
+    </a>
+  </div>
+  <div class="sidebar-section">
+    <div class="sidebar-section-title">基础篇</div>
+    <a class="nav-item" data-chapter="3" onclick="showChapter(3)">
+      <span class="nav-check" id="check-3">&#9744;</span>
+      <span class="nav-label">Effect 框架基础</span>
+      <span class="nav-number">3</span>
+    </a>
+    <a class="nav-item" data-chapter="4" onclick="showChapter(4)">
+      <span class="nav-check" id="check-4">&#9744;</span>
+      <span class="nav-label">LLM Provider 抽象</span>
+      <span class="nav-number">4</span>
+    </a>
+    <a class="nav-item" data-chapter="5" onclick="showChapter(5)">
+      <span class="nav-check" id="check-5">&#9744;</span>
+      <span class="nav-label">工具系统</span>
+      <span class="nav-number">5</span>
+    </a>
+  </div>
+  <div class="sidebar-section">
+    <div class="sidebar-section-title">核心篇</div>
+    <a class="nav-item" data-chapter="6" onclick="showChapter(6)">
+      <span class="nav-check" id="check-6">&#9744;</span>
+      <span class="nav-label">Session 管理</span>
+      <span class="nav-number">6</span>
+    </a>
+    <a class="nav-item" data-chapter="7" onclick="showChapter(7)">
+      <span class="nav-check" id="check-7">&#9744;</span>
+      <span class="nav-label">消息流与事件溯源</span>
+      <span class="nav-number">7</span>
+    </a>
+    <a class="nav-item" data-chapter="8" onclick="showChapter(8)">
+      <span class="nav-check" id="check-8">&#9744;</span>
+      <span class="nav-label">Agent 配置</span>
+      <span class="nav-number">8</span>
+    </a>
+    <a class="nav-item" data-chapter="9" onclick="showChapter(9)">
+      <span class="nav-check" id="check-9">&#9744;</span>
+      <span class="nav-label">权限系统</span>
+      <span class="nav-number">9</span>
+    </a>
+    <a class="nav-item" data-chapter="10" onclick="showChapter(10)">
+      <span class="nav-check" id="check-10">&#9744;</span>
+      <span class="nav-label">Session Runner 深度剖析</span>
+      <span class="nav-number">10</span>
+    </a>
+  </div>
+  <div class="sidebar-section">
+    <div class="sidebar-section-title">进阶篇</div>
+    <a class="nav-item" data-chapter="11" onclick="showChapter(11)">
+      <span class="nav-check" id="check-11">&#9744;</span>
+      <span class="nav-label">TUI 终端界面</span>
+      <span class="nav-number">11</span>
+    </a>
+    <a class="nav-item" data-chapter="12" onclick="showChapter(12)">
+      <span class="nav-check" id="check-12">&#9744;</span>
+      <span class="nav-label">插件与配置系统</span>
+      <span class="nav-number">12</span>
+    </a>
+  </div>
+  <div class="sidebar-section">
+    <div class="sidebar-section-title">实战篇</div>
+    <a class="nav-item" data-chapter="13" onclick="showChapter(13)">
+      <span class="nav-check" id="check-13">&#9744;</span>
+      <span class="nav-label">构建你的 Mini Agent</span>
+      <span class="nav-number">13</span>
+    </a>
+    <a class="nav-item" data-chapter="14" onclick="showChapter(14)">
+      <span class="nav-check" id="check-14">&#9744;</span>
+      <span class="nav-label">总结与进阶路线</span>
+      <span class="nav-number">14</span>
+    </a>
+  </div>
+</nav>
+
+<!-- ========== Main Content ========== -->
+<main class="main">
+
+<!-- ===== Chapter 0: Welcome ===== -->
+<div class="chapter active" id="chapter-0">
+  <div class="welcome">
+    <div class="welcome-icon">&#x1f680;</div>
+    <h1 class="welcome-title">深入 Coding Agent<br/>源码级架构指南</h1>
+    <p class="welcome-desc">
+      基于 <strong>OpenCode</strong> 开源项目，带你<strong>深入源码</strong>理解 AI 编程助手的内部原理。<br/>
+      从 Effect 框架到 Session Runner，掌握构建生产级 Agent 的核心技术。
+    </p>
+    <button class="start-btn" onclick="showChapter(1)">
+      开始学习 &#x2192;
+    </button>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">&#x1f4d6;</div>
+        <div class="feature-title">源码级深度</div>
+        <div class="feature-desc">14 个章节，引用真实源码，讲解 Effect/Layer/Schema 等核心模式</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">&#x1f3af;</div>
+        <div class="feature-title">代码追踪练习</div>
+        <div class="feature-desc">每章 3 道练习题，含代码追踪和设计分析，即学即练</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">&#x1f3d7;&#xfe0f;</div>
+        <div class="feature-title">进阶实战项目</div>
+        <div class="feature-desc">构建含权限、事件溯源、流式输出的完整 Mini Agent</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Chapter 1: What is a Coding Agent? ===== -->
+<div class="chapter" id="chapter-1">
+  <h1 class="chapter-title">第 1 章：什么是 Coding Agent？</h1>
+  <p class="chapter-subtitle">从概念入手，深入理解 AI 编程助手的核心思想与协议</p>
+
+  <h2><span class="icon">&#x1f4a1;</span> 生活中的类比</h2>
+  <p>想象一下你有一个超级聪明的编程助手。你只需要用自然语言告诉它"帮我写一个登录功能"，它就能：</p>
+  <ol>
+    <li><strong>理解你的需求</strong> — 解析你的意图</li>
+    <li><strong>阅读现有代码</strong> — 查看项目结构和相关文件</li>
+    <li><strong>编写新代码</strong> — 生成符合项目风格的代码</li>
+    <li><strong>运行和测试</strong> — 执行命令验证结果</li>
+    <li><strong>修复问题</strong> — 如果有错误，自动修复</li>
+  </ol>
+  <p>这就是 <strong>Coding Agent</strong>（编程智能体）做的事情！它不是一个简单的代码生成器，而是一个能<strong>自主完成编程任务</strong>的 AI 系统。</p>
+
+  <h2><span class="icon">&#x1f9e9;</span> 核心架构：三个关键部分</h2>
+  <p>一个 Coding Agent 由三个核心部分组成，就像人的身体一样：</p>
+
+  <div class="diagram">
+    <div class="diagram-title">Coding Agent 三大核心组件</div>
+    <div style="display:flex;justify-content:center;gap:24px;flex-wrap:wrap;">
+      <div class="arch-box blue" style="min-width:180px;">
+        &#x1f9e0; 大脑（LLM）<br/><small style="color:var(--text-muted)">理解语言、推理、生成</small>
+      </div>
+      <div class="arch-box green" style="min-width:180px;">
+        &#x1f91d; 手脚（工具）<br/><small style="color:var(--text-muted)">执行操作、读写文件</small>
+      </div>
+      <div class="arch-box purple" style="min-width:180px;">
+        &#x1f4dd; 记忆（Session）<br/><small style="color:var(--text-muted)">保存上下文、历史记录</small>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout callout-tip">
+    <div class="callout-title">&#x1f4a1; 类比记忆</div>
+    <div class="callout-body">
+      <strong>大脑（LLM）</strong>：就像你请来的高级程序员，能理解需求并给出方案。<br/>
+      <strong>手脚（工具）</strong>：光有脑子不行，还得能动手写代码、跑命令。<br/>
+      <strong>记忆（Session）</strong>：好的助手需要记住之前的对话，才能连贯工作。
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f504;</span> ReAct 模式：Agent 的核心循环</h2>
+  <p>Coding Agent 遵循一种叫做 <strong>ReAct</strong>（Reasoning + Acting）的模式。它的工作方式是一个<strong>循环</strong>，不断交替"思考"和"行动"直到任务完成：</p>
+
+  <div class="diagram">
+    <div class="flow-diagram">
+      <div class="flow-step" style="border-color:var(--accent-blue);color:var(--accent-blue);">&#x1f4e5; 1. 接收用户消息（Observation）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--accent-purple);color:var(--accent-purple);">&#x1f9e0; 2. LLM 思考并决策（Reasoning）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--accent-green);color:var(--accent-green);">&#x1f527; 3. 调用工具执行操作（Acting）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--accent-orange);color:var(--accent-orange);">&#x1f4e4; 4. 将结果返回给 LLM（Observation）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--text-muted);color:var(--text-muted);">&#x1f504; 回到步骤 2，继续推理...</div>
+    </div>
+  </div>
+
+  <p>这个循环会一直持续，直到 LLM 认为任务已经完成，不再需要调用工具为止。</p>
+
+  <h3>&#x1f4cb; Tool Use 协议</h3>
+  <p>Agent 和 LLM 之间通过 <strong>Tool Use</strong>（工具使用）协议交互。LLM 不会直接执行代码——它返回一个<strong>结构化的 JSON</strong>，告诉 Agent "我想调用哪个工具，参数是什么"。Agent 执行完工具后，再把结果作为新的消息送回 LLM。</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">LLM Tool Use 交互示例</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// LLM 返回：我想调用 bash 工具</span>
+{
+  <span class="prop">type</span>: <span class="str">"tool-call"</span>,
+  <span class="prop">id</span>: <span class="str">"call_abc123"</span>,
+  <span class="prop">name</span>: <span class="str">"bash"</span>,
+  <span class="prop">input</span>: { <span class="prop">command</span>: <span class="str">"npm test"</span> }
+}
+
+<span class="cm">// Agent 执行后，将结果送回 LLM</span>
+{
+  <span class="prop">type</span>: <span class="str">"tool-result"</span>,
+  <span class="prop">id</span>: <span class="str">"call_abc123"</span>,
+  <span class="prop">result</span>: <span class="str">"Tests: 12 passed, 0 failed"</span>
+}
+    </div>
+  </div>
+
+  <h3>&#x1f4ca; Token 与上下文窗口</h3>
+  <p>LLM 有一个 <strong>上下文窗口</strong>（Context Window）限制——它能"看到"的最大文本量，以 <strong>Token</strong> 为单位。一个 Token 大约相当于 3/4 个英文单词或 1/2 个中文字。</p>
+  <p>这意味着：对话越长、引用的文件越多，消耗的 Token 越多。当接近上限时，Agent 需要<strong>压缩对话历史</strong>（Compaction）来腾出空间。OpenCode 实现了自动的上下文压缩机制。</p>
+
+  <div class="callout callout-info">
+    <div class="callout-title">&#x1f4cb; 实际例子</div>
+    <div class="callout-body">
+      你说："帮我创建一个 TODO 应用"<br/><br/>
+      <strong>第1轮（Reasoning）</strong>：LLM 思考 &#x2192; <strong>Acting</strong> &#x2192; 调用 <code>bash</code> 创建项目目录<br/>
+      <strong>第2轮（Reasoning）</strong>：LLM 看到创建成功 &#x2192; <strong>Acting</strong> &#x2192; 调用 <code>write</code> 写入代码文件<br/>
+      <strong>第3轮（Reasoning）</strong>：LLM 看到文件已写入 &#x2192; <strong>Acting</strong> &#x2192; 调用 <code>bash</code> 安装依赖<br/>
+      <strong>第4轮（Reasoning）</strong>：LLM 看到安装成功 &#x2192; 不再调用工具 &#x2192; 返回最终文本回答
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li>Coding Agent = <strong>LLM（大脑）</strong> + <strong>工具（手脚）</strong> + <strong>Session（记忆）</strong></li>
+      <li>Agent 遵循 <strong>ReAct 模式</strong>：Reasoning（推理）&#x2192; Acting（行动）&#x2192; Observation（观察），循环往复</li>
+      <li><strong>Tool Use 协议</strong>：LLM 通过结构化 JSON 请求工具调用，Agent 执行后返回结果</li>
+      <li><strong>Token 和上下文窗口</strong>限制了单次对话的长度，需要压缩机制</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 1 章练习</div>
+    <div class="quiz-question" id="q1-1">
+      <div class="quiz-prompt">1. Coding Agent 的三个核心组件是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q1-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 数据库、服务器、前端</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. LLM（大脑）、工具（手脚）、Session（记忆）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 编译器、调试器、编辑器</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. API、SDK、CLI</span></div>
+      </div>
+      <div class="quiz-explanation" id="q1-1-exp">&#x1f4a1; Coding Agent 由 LLM（负责理解和推理）、工具（负责执行操作）和 Session（负责保存上下文）三部分组成。就像人需要大脑、手脚和记忆一样！</div>
+    </div>
+    <div class="quiz-question" id="q1-2">
+      <div class="quiz-prompt">2. 在 ReAct 循环中，LLM 返回一个 <code>tool-call</code> 类型的消息后，Agent 的下一步是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q1-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 直接向用户显示结果</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 执行对应工具，将 tool-result 送回 LLM 继续推理</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 等待用户确认后重新调用 LLM</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 将 tool-call 存入数据库，下次会话使用</span></div>
+      </div>
+      <div class="quiz-explanation" id="q1-2-exp">&#x1f4a1; Agent 收到 tool-call 后，执行对应工具获得结果，然后以 <code>role: "tool"</code> 的消息加入对话历史，连同完整历史再次发送给 LLM，进入下一轮 ReAct 循环。</div>
+    </div>
+    <div class="quiz-question" id="q1-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：如果一个 Agent 的对话历史非常长，接近了 LLM 的上下文窗口上限，以下哪种策略<em>最不合理</em>？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q1-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 用 LLM 对旧消息做摘要压缩，替换原始消息</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 直接截断最早的消息，只保留最近 N 条</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 丢弃所有工具调用和结果，只保留纯文本消息</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q1-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 保留用户消息和最终结果，中间的工具调用摘要化</span></div>
+      </div>
+      <div class="quiz-explanation" id="q1-3-exp">&#x1f4a1; 方案 C 最不合理——工具调用和结果是 Agent "观察"的核心内容。丢弃它们后，LLM 将不知道自己做了什么，可能重复操作或做出错误决策。OpenCode 采用的是类似 A/D 的策略：用 LLM 做上下文压缩（Compaction），保留关键信息。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q1',['B','B','C'])">提交答案</button>
+    <div class="quiz-score" id="q1-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" disabled><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(2)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 2: Project Overview ===== -->
+<div class="chapter" id="chapter-2">
+  <h1 class="chapter-title">第 2 章：项目概览与环境搭建</h1>
+  <p class="chapter-subtitle">了解 OpenCode 项目的整体架构与包依赖关系</p>
+
+  <h2><span class="icon">&#x1f30d;</span> OpenCode 是什么？</h2>
+  <p><strong>OpenCode</strong> 是一个开源的终端 AI 编程助手，使用 <strong>TypeScript</strong> 编写，基于 <strong>Bun</strong> 运行时。它的核心功能包括：</p>
+  <ul>
+    <li>&#x1f4ac; <strong>多轮对话</strong> — 和 AI 自然语言交流编程需求</li>
+    <li>&#x1f6e0;&#xfe0f; <strong>工具调用</strong> — AI 可以读写文件、执行命令、搜索代码</li>
+    <li>&#x1f916; <strong>多 Agent</strong> — 内置 build（开发）和 plan（规划）两种 Agent</li>
+    <li>&#x1f310; <strong>多模型</strong> — 支持 Anthropic、OpenAI、Google 等多家 LLM</li>
+    <li>&#x1f4c2; <strong>可扩展</strong> — 通过插件系统添加新功能</li>
+  </ul>
+
+  <h2><span class="icon">&#x1f3d7;&#xfe0f;</span> 项目目录结构</h2>
+  <p>OpenCode 采用 <strong>monorepo</strong>（单体仓库）结构，不同功能拆分到不同的包中：</p>
+
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">目录结构</span></div>
+    <div class="code-content">
+opencode/
+├── packages/
+│   ├── <span class="tp">opencode/</span>     <span class="cm"># 🚀 主入口 - CLI 命令行工具</span>
+│   ├── <span class="tp">core/</span>         <span class="cm"># 🧠 核心逻辑 - Session、Agent、工具、权限、事件</span>
+│   ├── <span class="tp">llm/</span>          <span class="cm"># 🤖 LLM 抽象层 - Provider、Route、Stream、Tool 定义</span>
+│   ├── <span class="tp">tui/</span>          <span class="cm"># 🖥️ 终端界面 - SolidJS + OpenTUI</span>
+│   ├── <span class="tp">plugin/</span>       <span class="cm"># 🔌 插件 SDK - Hooks、生命周期</span>
+│   ├── <span class="tp">sdk/</span>          <span class="cm"># 📦 外部开发 SDK</span>
+│   ├── <span class="tp">desktop/</span>      <span class="cm"># 🖼️ 桌面应用（Electron）</span>
+│   └── <span class="tp">web/</span>          <span class="cm"># 🌐 Web 界面</span>
+├── package.json       <span class="cm"># 项目配置</span>
+└── CLAUDE.md          <span class="cm"># AI 开发指南</span>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f517;</span> 包依赖关系</h2>
+  <p>理解包之间的依赖关系是阅读源码的关键。下图展示了核心包的依赖方向：</p>
+
+  <div class="diagram">
+    <div class="diagram-title">包依赖关系图（箭头 = 依赖方向）</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box blue" style="min-width:140px;">&#x1f4bb; opencode（CLI）</div>
+        <div class="arch-box purple" style="min-width:140px;">&#x1f5a5;&#xfe0f; tui（界面）</div>
+        <div class="arch-box orange" style="min-width:140px;">&#x1f4bb; desktop</div>
+      </div>
+      <div class="flow-arrow">&#x2193; 都依赖</div>
+      <div class="arch-box green" style="min-width:280px;">&#x1f9e0; core（Session / Agent / 工具 / 权限）</div>
+      <div class="flow-arrow">&#x2193; 依赖</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box red" style="min-width:140px;">&#x1f916; llm（Provider 抽象）</div>
+        <div class="arch-box cyan" style="min-width:140px;">&#x1f50c; plugin（插件 SDK）</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; 架构亮点</div>
+    <div class="callout-body">
+      <code>llm</code> 包不依赖 <code>core</code>，<code>core</code> 依赖 <code>llm</code>。这种<strong>单向依赖</strong>使得 LLM 抽象层可以独立测试和复用。插件系统通过 hooks 接口解耦，第三方代码不需要引用核心实现。
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f5c2;&#xfe0f;</span> 核心架构全景图</h2>
+  <div class="diagram">
+    <div class="diagram-title">OpenCode 系统架构</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+      <div class="arch-box blue" style="min-width:280px;">&#x1f4bb; 用户（终端 / 桌面 / Web）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="arch-box purple" style="min-width:280px;">&#x1f5a5;&#xfe0f; TUI 界面层（SolidJS + OpenTUI）</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box green" style="min-width:140px;">&#x1f916; Agent 系统</div>
+        <div class="arch-box orange" style="min-width:140px;">&#x1f4dd; Session 管理</div>
+        <div class="arch-box red" style="min-width:140px;">&#x1f512; 权限系统</div>
+      </div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box blue" style="min-width:140px;">&#x1f527; 工具系统</div>
+        <div class="arch-box green" style="min-width:140px;">&#x1f9e0; LLM 抽象层</div>
+      </div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box orange" style="font-size:11px;">Anthropic</div>
+        <div class="arch-box orange" style="font-size:11px;">OpenAI</div>
+        <div class="arch-box orange" style="font-size:11px;">Google</div>
+        <div class="arch-box orange" style="font-size:11px;">其他...</div>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f6e0;&#xfe0f;</span> 技术栈一览</h2>
+  <table class="comparison-table">
+    <thead><tr><th>技术</th><th>用途</th><th>核心 API</th></tr></thead>
+    <tbody>
+      <tr><td><code>TypeScript</code></td><td>主要语言</td><td>泛型、装饰器、Template Literal Types</td></tr>
+      <tr><td><code>Bun</code></td><td>运行时</td><td>Bun.file()、Bun.write()、Bun.spawn()</td></tr>
+      <tr><td><code>Effect</code></td><td>异步框架</td><td>Context.Service、Layer、Effect.gen、Stream、Schema</td></tr>
+      <tr><td><code>SolidJS</code></td><td>UI 框架</td><td>createSignal、createMemo、Show/Switch/Match</td></tr>
+      <tr><td><code>SQLite</code></td><td>数据库</td><td>本地文件存储，事件持久化</td></tr>
+      <tr><td><code>Drizzle</code></td><td>ORM</td><td>表定义、类型安全查询</td></tr>
+      <tr><td><code>OpenTUI</code></td><td>终端 UI</td><td>Web 技术渲染到终端</td></tr>
+    </tbody>
+  </table>
+
+  <h3>&#x1f4ca; Drizzle Schema 示例</h3>
+  <p>OpenCode 用 <strong>Drizzle ORM</strong> 定义数据库表结构。下面是 Session 表的简化定义：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session/schema.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// Drizzle 表定义 — 声明式地描述数据库结构</span>
+<span class="kw">export const</span> sessions = sqliteTable(<span class="str">"session"</span>, {
+  <span class="prop">id</span>:           text(<span class="str">"id"</span>).<span class="fn">primaryKey</span>(),            <span class="cm">// Session 唯一 ID</span>
+  <span class="prop">title</span>:        text(<span class="str">"title"</span>),                     <span class="cm">// 对话标题</span>
+  <span class="prop">projectID</span>:    text(<span class="str">"project_id"</span>),               <span class="cm">// 所属项目</span>
+  <span class="prop">createdAt</span>:    integer(<span class="str">"created_at"</span>),            <span class="cm">// 创建时间</span>
+  <span class="prop">updatedAt</span>:    integer(<span class="str">"updated_at"</span>),            <span class="cm">// 更新时间</span>
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f528;</span> 搭建开发环境</h2>
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">bash</span></div>
+    <div class="code-content">
+<span class="cm"># 1. 安装 Bun</span>
+curl -fsSL https://bun.sh/install | bash
+
+<span class="cm"># 2. 克隆项目</span>
+git clone https://github.com/anomalyco/opencode.git
+cd opencode
+
+<span class="cm"># 3. 安装依赖</span>
+bun install
+
+<span class="cm"># 4. 启动开发模式</span>
+bun run dev
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li>OpenCode 是 Monorepo 结构，核心包为 <code>core</code>、<code>llm</code>、<code>tui</code>、<code>plugin</code></li>
+      <li>依赖关系：<code>tui/opencode</code> &#x2192; <code>core</code> &#x2192; <code>llm</code>，单向依赖，清晰分层</li>
+      <li>技术栈：TypeScript + Bun + <strong>Effect</strong> + SolidJS + SQLite + Drizzle</li>
+      <li>Drizzle ORM 用于声明式定义数据库 Schema</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 2 章练习</div>
+    <div class="quiz-question" id="q2-1">
+      <div class="quiz-prompt">1. 如果你要修改工具执行逻辑（如 Bash 工具），应该编辑哪个包？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q2-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. packages/llm</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. packages/core</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. packages/tui</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. packages/opencode</span></div>
+      </div>
+      <div class="quiz-explanation" id="q2-1-exp">&#x1f4a1; 工具的执行逻辑（如 Bash、Read、Edit）都在 <code>packages/core/src/tool/</code> 中。<code>packages/llm</code> 只定义工具的 Schema 和 LLM 层抽象，不负责实际执行。</div>
+    </div>
+    <div class="quiz-question" id="q2-2">
+      <div class="quiz-prompt">2. <code>llm</code> 包是否依赖 <code>core</code> 包？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q2-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 是，llm 依赖 core</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 否，core 依赖 llm，反之不然</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 它们互相依赖</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 它们没有依赖关系</span></div>
+      </div>
+      <div class="quiz-explanation" id="q2-2-exp">&#x1f4a1; <code>core</code> 依赖 <code>llm</code>，但 <code>llm</code> 不依赖 <code>core</code>。这种<strong>单向依赖</strong>使得 LLM 抽象层可以独立测试和复用——你可以单独用 <code>llm</code> 包构建自己的 LLM 客户端。</div>
+    </div>
+    <div class="quiz-question" id="q2-3">
+      <div class="quiz-prompt">3. <em>依赖分析题</em>：如果你要新增一个 LLM Provider（如 Mistral），需要修改哪些包？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q2-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 只需修改 packages/llm</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 需要同时修改 packages/llm 和 packages/core</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 需要修改 packages/llm、packages/core 和 packages/tui</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q2-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 只需修改 packages/core</span></div>
+      </div>
+      <div class="quiz-explanation" id="q2-3-exp">&#x1f4a1; 只需修改 <code>packages/llm</code>！因为 Provider 的实现（协议适配、认证、请求构造）都在 <code>llm</code> 包内。注册新 Provider 后，<code>core</code> 和 <code>tui</code> 通过抽象层自动获得新 Provider 的支持，不需要改动。这正是抽象层存在的意义。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q2',['B','B','A'])">提交答案</button>
+    <div class="quiz-score" id="q2-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(1)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(3)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 3: Effect Framework (NEW) ===== -->
+<div class="chapter" id="chapter-3">
+  <h1 class="chapter-title">第 3 章：Effect 框架基础</h1>
+  <p class="chapter-subtitle">掌握 OpenCode 的基石 — Effect 的核心 API 与设计模式</p>
+
+  <div class="callout callout-warning">
+    <div class="callout-title">&#x26a0;&#xfe0f; 为什么必须学 Effect？</div>
+    <div class="callout-body">OpenCode 几乎每个文件都使用了 Effect 框架。不理解 Effect，你将无法阅读源码。本章将教你理解源码所需的最低知识量。Effect 是一个函数式的 TypeScript 框架，提供类型安全的依赖注入、异步组合、流处理和 Schema 验证。</div>
+  </div>
+
+  <h2><span class="icon">&#x1f3af;</span> Context.Service — 类型安全的依赖注入</h2>
+  <p>OpenCode 中的每个模块都是一个 <strong>Service</strong>。Effect 用 <code>Context.Service</code> 模式实现类型安全的依赖注入：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/event.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 1. 定义接口 — 描述这个 Service 提供哪些方法</span>
+<span class="kw">interface</span> <span class="tp">Interface</span> {
+  <span class="prop">commit</span>: (event) <span class="kw">=&gt;</span> <span class="tp">Effect</span>&lt;<span class="tp">void</span>, <span class="tp">never</span>&gt;
+  <span class="prop">subscribe</span>: (id: <span class="tp">string</span>) <span class="kw">=&gt;</span> <span class="tp">Stream</span>&lt;<span class="tp">Event</span>&gt;
+}
+
+<span class="cm">// 2. 创建带标签的 Service 类</span>
+<span class="kw">class</span> <span class="tp">Service</span> <span class="kw">extends</span> <span class="tp">Context</span>.<span class="fn">Service</span>&lt;<span class="tp">Service</span>, <span class="tp">Interface</span>&gt;()(
+  <span class="str">"@opencode/Event"</span>  <span class="cm">// 唯一标识符</span>
+) {}
+
+<span class="cm">// 3. 在其他模块中，通过 yield* 获取 Service 实例</span>
+<span class="kw">const</span> eventService = <span class="kw">yield*</span> <span class="tp">Service</span>   <span class="cm">// 类型自动推断为 Interface</span>
+<span class="kw">await</span> eventService.<span class="fn">commit</span>(myEvent)
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; 设计优势</div>
+    <div class="callout-body"><code>Context.Service</code> 让每个模块声明自己需要什么依赖，而不是直接 <code>import</code> 具体实现。这让<strong>测试时可以替换为 Mock</strong>，<strong>运行时由 Layer 组合决定实现</strong>。</div>
+  </div>
+
+  <h2><span class="icon">&#x1f3d7;&#xfe0f;</span> Layer — 声明式依赖图</h2>
+  <p><strong>Layer</strong> 是 Effect 的依赖注入容器。每个 Service 都有一个对应的 Layer 来提供实现：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// Session 的 defaultLayer：声明所有依赖</span>
+<span class="kw">export const</span> defaultLayer = layer.<span class="fn">pipe</span>(
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(SessionExecution.noopLayer),    <span class="cm">// 执行服务</span>
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(SessionStore.defaultLayer),     <span class="cm">// 存储服务</span>
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(SessionProjector.defaultLayer),  <span class="cm">// 投影服务</span>
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(EventV2.defaultLayer),           <span class="cm">// 事件服务</span>
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(Database.defaultLayer),          <span class="cm">// 数据库服务</span>
+  <span class="tp">Layer</span>.<span class="fn">provide</span>(ProjectV2.defaultLayer),        <span class="cm">// 项目服务</span>
+  <span class="tp">Layer</span>.<span class="fn">orDie</span>,                                  <span class="cm">// 如果依赖缺失，直接崩溃</span>
+)
+    </div>
+  </div>
+
+  <p>Layer 通过 <code>.pipe(Layer.provide(...))</code> 从底向上组合。上面的代码构建了一个<strong>依赖链</strong>：Database &#x2192; Project &#x2192; Event &#x2192; Projector &#x2192; Store &#x2192; Execution &#x2192; Session。</p>
+
+  <h2><span class="icon">&#x1f9e0;</span> Effect.gen / yield* — Generator 风格的异步组合</h2>
+  <p>Effect 用 <strong>Generator 函数</strong>来组合异步操作。这是你在源码中会看到最多的模式：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/tool/bash.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// Effect.gen 创建一个 Effect（惰性的，不会立即执行）</span>
+<span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+  <span class="cm">// yield* 从 Context 中取出依赖的 Service</span>
+  <span class="kw">const</span> permission = <span class="kw">yield*</span> <span class="tp">Permission</span>.<span class="tp">Service</span>
+  <span class="kw">const</span> process = <span class="kw">yield*</span> <span class="tp">AppProcess</span>.<span class="tp">Service</span>
+
+  <span class="cm">// 执行异步操作（仍然是 yield*，不是 await）</span>
+  <span class="kw">yield*</span> permission.<span class="fn">assert</span>({ <span class="prop">action</span>: <span class="str">"bash"</span>, <span class="prop">resources</span>: [cmd] })
+  <span class="kw">const</span> result = <span class="kw">yield*</span> process.<span class="fn">run</span>(cmd, { <span class="prop">timeout</span>: <span class="num">120000</span> })
+
+  <span class="cm">// 返回值（不需要 yield*）</span>
+  <span class="kw">return</span> { <span class="prop">output</span>: result.<span class="prop">stdout</span> }
+})
+    </div>
+  </div>
+
+  <div class="callout callout-info">
+    <div class="callout-title">&#x1f4a1; yield* vs await</div>
+    <div class="callout-body">
+      <code>yield*</code> 和 <code>await</code> 的区别：<br/>
+      <strong>await</strong>：立即执行 Promise，无法取消、无法重试。<br/>
+      <strong>yield*</strong>：描述一个<strong>意图</strong>，Effect 运行时决定何时、如何执行。支持取消、超时、重试、并发控制等高级特性。
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4ca;</span> Stream — 响应式流处理</h2>
+  <p>LLM 的响应是<strong>流式</strong>的（一个字一个字地返回）。Effect 用 <code>Stream</code> 来处理这种场景：</p>
+
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">TypeScript（伪代码）</span></div>
+    <div class="code-content">
+<span class="cm">// Stream 是一个惰性的、可组合的异步序列</span>
+<span class="kw">const</span> events: <span class="tp">Stream</span>&lt;<span class="tp">LLMEvent</span>&gt; = llm.<span class="fn">stream</span>(request)
+
+<span class="cm">// 用 runForEach 消费流中的每个事件</span>
+<span class="kw">yield*</span> <span class="tp">Stream</span>.<span class="fn">runForEach</span>(events, (event) <span class="kw">=&gt;</span>
+  <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+    <span class="kw">if</span> (event.<span class="prop">type</span> === <span class="str">"text-delta"</span>)
+      <span class="kw">yield*</span> <span class="fn">displayText</span>(event.<span class="prop">text</span>)
+    <span class="kw">else if</span> (event.<span class="prop">type</span> === <span class="str">"tool-call"</span>)
+      <span class="kw">yield*</span> <span class="fn">executeTool</span>(event)
+  })
+)
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4dd;</span> Schema — 四合一的类型利器</h2>
+  <p>Effect 的 <code>Schema</code> 同时承担四项职责：</p>
+  <table class="comparison-table">
+    <thead><tr><th>用途</th><th>说明</th><th>代码示例</th></tr></thead>
+    <tbody>
+      <tr><td><strong>TypeScript 类型</strong></td><td>自动推断类型</td><td><code>typeof Schema.Type</code></td></tr>
+      <tr><td><strong>运行时验证</strong></td><td>校验未知数据</td><td><code>Schema.decodeUnknownSync</code></td></tr>
+      <tr><td><strong>JSON Schema</strong></td><td>生成给 LLM 的工具参数格式</td><td><code>toJsonSchema(schema)</code></td></tr>
+      <tr><td><strong>序列化</strong></td><td>编码/解码到 JSON</td><td><code>Schema.encodeSync</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">TypeScript</span></div>
+    <div class="code-content">
+<span class="cm">// 一个 Schema 定义 = 四种用途</span>
+<span class="kw">const</span> <span class="tp">Input</span> = <span class="tp">Schema</span>.<span class="fn">Struct</span>({
+  <span class="prop">command</span>: <span class="tp">Schema</span>.<span class="tp">String</span>.<span class="fn">annotate</span>({ <span class="prop">description</span>: <span class="str">"要执行的命令"</span> }),
+  <span class="prop">timeout</span>: <span class="tp">Schema</span>.<span class="tp">Number</span>.<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">optional</span>),
+})
+
+<span class="cm">// 1. 自动推断 TypeScript 类型</span>
+<span class="kw">type</span> <span class="tp">InputType</span> = <span class="tp">Schema</span>.<span class="tp">Schema</span>.<span class="tp">Type</span>&lt;<span class="kw">typeof</span> <span class="tp">Input</span>&gt;
+<span class="cm">// 等价于 { command: string; timeout?: number | undefined }</span>
+
+<span class="cm">// 2. 运行时验证</span>
+<span class="kw">const</span> data = <span class="tp">Schema</span>.<span class="fn">decodeUnknownSync</span>(<span class="tp">Input</span>)({ <span class="prop">command</span>: <span class="str">"ls"</span> })
+
+<span class="cm">// 3. 生成 JSON Schema（给 LLM 看）</span>
+<span class="kw">const</span> jsonSchema = <span class="fn">toJsonSchema</span>(<span class="tp">Input</span>)
+
+<span class="cm">// 4. 序列化</span>
+<span class="kw">const</span> encoded = <span class="tp">Schema</span>.<span class="fn">encodeSync</span>(<span class="tp">Input</span>)(data)
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>Context.Service</strong> — 定义带标签的服务接口，实现类型安全 DI</li>
+      <li><strong>Layer</strong> — 声明式依赖组合，从底向上构建依赖图</li>
+      <li><strong>Effect.gen / yield*</strong> — Generator 风格组合异步操作，支持取消/重试</li>
+      <li><strong>Stream</strong> — 惰性的异步序列，用于处理 LLM 流式响应</li>
+      <li><strong>Schema</strong> — 一处定义，四种用途（类型+验证+JSON Schema+序列化）</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 3 章练习</div>
+    <div class="quiz-question" id="q3-1">
+      <div class="quiz-prompt">1. 在 Effect 中，<code>yield* Service</code> 的作用是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q3-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 创建一个新的 Service 实例</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 从 Effect Context 中获取已注册的 Service 实例</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 向 Context 注册一个新的 Service</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 销毁一个 Service 实例</span></div>
+      </div>
+      <div class="quiz-explanation" id="q3-1-exp">&#x1f4a1; <code>yield* Service</code> 从 Effect 的 Context 中<strong>取出</strong>对应标签的 Service 实例。类型由 <code>Context.Service</code> 定义自动推断，如果 Layer 没有提供这个 Service，编译时就会报错。</div>
+    </div>
+    <div class="quiz-question" id="q3-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：以下 Layer 组合后，依赖顺序是？<br/><code>layer.pipe(Layer.provide(A), Layer.provide(B))</code></div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q3-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. layer &#x2192; A &#x2192; B（B 最先初始化）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. B &#x2192; A &#x2192; layer（B 最先初始化）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. layer &#x2192; B &#x2192; A（A 最先初始化）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. A 和 B 并行初始化，然后初始化 layer</span></div>
+      </div>
+      <div class="quiz-explanation" id="q3-2-exp">&#x1f4a1; 答案是 B。Layer 的 <code>.pipe(Layer.provide(...))</code> 是从底向上构建的——先提供最底层依赖 B，然后 A 依赖 B，最后 layer 依赖 A。初始化顺序：B &#x2192; A &#x2192; layer。</div>
+    </div>
+    <div class="quiz-question" id="q3-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 OpenCode 用 <code>yield*</code> 而不是 <code>await</code> 来处理异步操作？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q3-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 yield* 更快</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. yield* 描述意图而非立即执行，运行时可控制取消/重试/超时</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. await 不支持 TypeScript</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q3-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为 yield* 可以返回多个值</span></div>
+      </div>
+      <div class="quiz-explanation" id="q3-3-exp">&#x1f4a1; Effect 的核心设计理念是<strong>描述意图而非执行</strong>。<code>yield*</code> 创建的是一个描述性的 Effect，运行时可以在此之上添加取消、超时、重试、并发限制等行为。而 <code>await</code> 会立即执行 Promise，丧失了这些控制能力。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q3',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q3-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(2)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(4)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 4: LLM Provider ===== -->
+<div class="chapter" id="chapter-4">
+  <h1 class="chapter-title">第 4 章：LLM Provider 抽象</h1>
+  <p class="chapter-subtitle">深入理解 Agent 如何与不同的大语言模型通信</p>
+
+  <h2><span class="icon">&#x1f9e0;</span> 为什么需要"抽象"？</h2>
+  <p>市面上的 AI 模型有很多家：Anthropic（Claude）、OpenAI（GPT）、Google（Gemini）等等。每家都有自己的 <strong>API 格式</strong>和<strong>通信方式</strong>。OpenCode 用一个统一的抽象层来屏蔽这些差异。</p>
+
+  <h2><span class="icon">&#x1f4e8;</span> 统一的消息格式</h2>
+  <p>不管用哪家的模型，OpenCode 内部都使用同一种消息格式。这是最核心的设计——使用 <strong>Tagged Union</strong>（标签联合类型）：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/llm/src/schema/events.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// LLM 流式事件的标签联合类型</span>
+<span class="kw">const</span> llmEventTagged = <span class="tp">Schema</span>.<span class="fn">Union</span>([
+  <span class="tp">TextStart</span>, <span class="tp">TextDelta</span>, <span class="tp">TextEnd</span>,        <span class="cm">// 文本输出</span>
+  <span class="tp">ReasoningStart</span>, <span class="tp">ReasoningDelta</span>, <span class="tp">ReasoningEnd</span>,  <span class="cm">// 推理过程</span>
+  <span class="tp">ToolInputStart</span>, <span class="tp">ToolInputDelta</span>, <span class="tp">ToolInputEnd</span>,  <span class="cm">// 工具参数</span>
+  <span class="tp">ToolCall</span>, <span class="tp">ToolResult</span>, <span class="tp">ToolError</span>,      <span class="cm">// 工具执行</span>
+  <span class="tp">StepFinish</span>, <span class="tp">Finish</span>,                    <span class="cm">// 完成事件</span>
+]).<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">toTaggedUnion</span>(<span class="str">"type"</span>))
+
+<span class="cm">// 每个 Schema 使用 Schema.tag() 作为类型判别器</span>
+<span class="kw">const</span> <span class="tp">TextDelta</span> = <span class="tp">Schema</span>.<span class="fn">Struct</span>({
+  <span class="prop">type</span>: <span class="tp">Schema</span>.<span class="fn">tag</span>(<span class="str">"text-delta"</span>),  <span class="cm">// 类型判别器</span>
+  <span class="prop">id</span>:   <span class="tp">ContentBlockID</span>,
+  <span class="prop">text</span>: <span class="tp">Schema</span>.<span class="tp">String</span>,
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f517;</span> Route 组合：四轴正交设计</h2>
+  <p>OpenCode 将 LLM 通信拆分为四个正交维度，通过<strong>组合</strong>而非继承来适配不同 Provider：</p>
+
+  <div class="diagram">
+    <div class="diagram-title">Route 四轴组合</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+      <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+        <div class="arch-box blue" style="min-width:130px;">&#x1f4dc; Protocol<br/><small>请求构造/事件解码</small></div>
+        <div class="arch-box green" style="min-width:130px;">&#x1f310; Endpoint<br/><small>URL 构造</small></div>
+        <div class="arch-box purple" style="min-width:130px;">&#x1f511; Auth<br/><small>认证方式</small></div>
+        <div class="arch-box orange" style="min-width:130px;">&#x1f69c; Transport<br/><small>HTTP/WebSocket</small></div>
+      </div>
+      <div class="flow-arrow">&#x2193; 组合</div>
+      <div class="arch-box red" style="min-width:280px;">&#x1f916; 具体的 Provider Route</div>
+    </div>
+  </div>
+
+  <p>例如：Anthropic = Anthropic Protocol + Anthropic Endpoint + Bearer Auth + HTTP JSON。这种设计让你可以<strong>独立替换任意一个轴</strong>而不影响其他部分。</p>
+
+  <h2><span class="icon">&#x1f504;</span> Streaming 与 Stream.unwrap</h2>
+  <p>流式响应是 LLM 通信的核心。OpenCode 用 <code>Stream.unwrap</code> 桥接 Effect 和 Stream 两个世界：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/llm/src/route/client.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// stream() 返回一个 Stream，但内部需要先解析 Service（Effect）</span>
+<span class="kw">export function</span> <span class="fn">stream</span>(request: <span class="tp">LLMRequest</span>): <span class="tp">Stream</span>&lt;<span class="tp">LLMEvent</span>, <span class="tp">LLMError</span>&gt; {
+  <span class="kw">return</span> <span class="tp">Stream</span>.<span class="fn">unwrap</span>(
+    <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+      <span class="cm">// 先解析 Service（这是一个 Effect）</span>
+      <span class="kw">return</span> (<span class="kw">yield*</span> <span class="tp">Service</span>).<span class="fn">stream</span>(request)
+      <span class="cm">// 返回的 Stream 被 unwrap 提取出来</span>
+    })
+  )
+}
+    </div>
+  </div>
+
+  <h3>&#x1f3af; generateObject 技巧</h3>
+  <p>如何让 LLM 输出结构化的 JSON？OpenCode 用了一个巧妙的方法——<strong>注入一个合成的工具</strong>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/llm/src/llm.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// generateObject 的秘密：创建一个名为 "generate_object" 的合成工具</span>
+<span class="cm">// 然后用 toolChoice 强制 LLM 调用这个工具</span>
+<span class="cm">// LLM 的工具调用参数就是结构化输出！</span>
+
+<span class="kw">const</span> syntheticTool = <span class="tp">Tool</span>.<span class="fn">make</span>({
+  <span class="prop">description</span>: <span class="str">"Generate structured output"</span>,
+  <span class="prop">parameters</span>: outputSchema,  <span class="cm">// 你期望的输出 Schema</span>
+})
+
+<span class="cm">// 强制 LLM 必须调用这个工具（而非可选）</span>
+<span class="kw">const</span> request = { ..., <span class="prop">toolChoice</span>: { <span class="prop">name</span>: <span class="str">"generate_object"</span> } }
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; 为什么这样做？</div>
+    <div class="callout-body">不同 Provider 的 JSON Mode 实现不同（有的不支持）。通过将结构化输出伪装成工具调用，OpenCode 用<strong>统一的方式</strong>在所有 Provider 上实现结构化输出，不需要处理各家 API 的差异。</div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>Tagged Union</strong> 统一消息格式，<code>Schema.tag()</code> 作为类型判别器</li>
+      <li><strong>Route 四轴组合</strong>：Protocol × Endpoint × Auth × Transport</li>
+      <li><strong>Stream.unwrap</strong> 桥接 Effect 世界和 Stream 世界</li>
+      <li><strong>generateObject</strong> 通过合成工具 + 强制调用实现跨 Provider 结构化输出</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 4 章练习</div>
+    <div class="quiz-question" id="q4-1">
+      <div class="quiz-prompt">1. Route 四轴设计中，如果要支持一个新的认证方式（如 OAuth），只需修改哪个轴？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q4-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. Auth 轴</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. Protocol 轴</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. Transport 轴</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">E. 需要修改所有轴</span></div>
+      </div>
+      <div class="quiz-explanation" id="q4-1-exp">&#x1f4a1; 四轴设计的好处就是<strong>正交独立</strong>。认证属于 Auth 轴，只需新增一种 Auth 实现即可，不影响 Protocol、Endpoint 和 Transport。</div>
+    </div>
+    <div class="quiz-question" id="q4-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：<code>generateObject</code> 为什么不直接用各 Provider 的 JSON Mode，而是用合成工具？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q4-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 JSON Mode 不支持嵌套结构</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 因为不是所有 Provider 都支持 JSON Mode，合成工具提供统一的行为</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 JSON Mode 比 Tool Call 更慢</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为 LLM 的 Tool Call 更准确</span></div>
+      </div>
+      <div class="quiz-explanation" id="q4-2-exp">&#x1f4a1; 不同 Provider 对 JSON Mode 的支持程度不同——有的不支持，有的行为不一致。合成工具 + <code>toolChoice</code> 强制调用，利用所有 Provider 都支持的 Tool Use 协议，实现了<strong>跨 Provider 统一的结构化输出</strong>。</div>
+    </div>
+    <div class="quiz-question" id="q4-3">
+      <div class="quiz-prompt">3. <code>Stream.unwrap</code> 解决了什么问题？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q4-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 将多个 Stream 合并为一个</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 在 Effect（单值）上下文中创建 Stream（多值），桥接两个世界</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 将 Stream 转换为数组</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q4-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 缓存 Stream 的结果</span></div>
+      </div>
+      <div class="quiz-explanation" id="q4-3-exp">&#x1f4a1; <code>Stream.unwrap</code> 接收一个 <code>Effect&lt;Stream&gt;</code>，先执行 Effect（解析 Service），再用返回的 Stream 作为结果。它解决了"需要先做一次 Effect 操作（如依赖注入），然后才能获得 Stream"的场景。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q4',['A','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q4-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(3)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(5)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+<!-- ===== Chapter 5: Tool System ===== -->
+<div class="chapter" id="chapter-5">
+  <h1 class="chapter-title">第 5 章：工具系统</h1>
+  <p class="chapter-subtitle">深入理解 WeakMap Runtime、双阶段权限断言与乐观并发控制</p>
+
+  <h2><span class="icon">&#x1f527;</span> 工具定义：WeakMap Runtime 模式</h2>
+  <p>OpenCode 的工具定义使用了一个精巧的<strong>WeakMap 模式</strong>——工具本身是一个不可变的 frozen object，所有行为数据（schema 缓存、执行函数、权限标签）藏在 WeakMap 中：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/tool/tool.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 工具定义是 opaque frozen object — 轻量、可做 Map key</span>
+<span class="kw">const</span> runtimes = <span class="kw">new</span> <span class="tp">WeakMap</span>&lt;<span class="tp">AnyTool</span>, <span class="tp">Runtime</span>&gt;()
+
+<span class="kw">type</span> <span class="tp">Runtime</span> = {
+  <span class="prop">permission</span>?: <span class="tp">string</span>
+  <span class="prop">definition</span>: (<span class="prop">name</span>: <span class="tp">string</span>) <span class="kw">=&gt;</span> <span class="tp">ToolDefinition</span>
+  <span class="prop">settle</span>: (<span class="prop">call</span>: <span class="tp">ToolCall</span>, <span class="prop">context</span>: <span class="tp">Context</span>) <span class="kw">=&gt;</span> <span class="tp">Effect</span>&lt;<span class="tp">ToolOutput</span>, <span class="tp">ToolFailure</span>&gt;
+}
+
+<span class="kw">export function</span> <span class="fn">make</span>&lt;<span class="tp">Input</span>, <span class="tp">Output</span>&gt;(<span class="prop">config</span>: <span class="tp">Config</span>&lt;<span class="tp">Input</span>, <span class="tp">Output</span>&gt;): <span class="tp">Definition</span>&lt;<span class="tp">Input</span>, <span class="tp">Output</span>&gt; {
+  <span class="kw">const</span> tool = <span class="tp">Object</span>.<span class="fn">freeze</span>({}) <span class="kw">as</span> <span class="tp">Definition</span>&lt;<span class="tp">Input</span>, <span class="tp">Output</span>&gt;
+  runtimes.<span class="fn">set</span>(tool, {
+    <span class="prop">definition</span>: (<span class="prop">name</span>) <span class="kw">=&gt;</span> <span class="fn">buildDefinition</span>(name, config),
+    <span class="prop">settle</span>: (<span class="prop">call</span>, <span class="prop">ctx</span>) <span class="kw">=&gt;</span> <span class="fn">executeTool</span>(config, call, ctx),
+  })
+  <span class="kw">return</span> tool
+}
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; 为什么用 WeakMap？</div>
+    <div class="callout-body">
+      <strong>封装</strong>：工具的消费者看不到 execute 函数和 runtime 数据。<br/>
+      <strong>轻量</strong>：frozen object 几乎没有内存开销，可以安全地作为 Map key 或传递。<br/>
+      <strong>安全</strong>：WeakMap 不会阻止垃圾回收，工具对象被销毁时 runtime 数据自动清理。
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f40c;</span> Bash 工具：双阶段权限断言</h2>
+  <p>Bash 工具是 Agent 最强大的工具。它在执行前进行<strong>两级权限检查</strong>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/tool/bash.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// Bash 工具的 Input Schema</span>
+<span class="kw">export const</span> <span class="tp">Input</span> = <span class="tp">Schema</span>.<span class="fn">Struct</span>({
+  <span class="prop">command</span>: <span class="tp">Schema</span>.<span class="tp">String</span>.<span class="fn">annotate</span>({
+    <span class="prop">description</span>: <span class="str">"Shell command string to execute"</span>
+  }),
+  <span class="prop">workdir</span>: <span class="tp">Schema</span>.<span class="tp">String</span>.<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">optional</span>),
+  <span class="prop">timeout</span>: <span class="tp">PositiveInt</span>.<span class="fn">check</span>(<span class="tp">Schema</span>.<span class="fn">isLessThanOrEqualTo</span>(<span class="num">600000</span>))
+    .<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">optional</span>),
+})
+
+<span class="cm">// 执行逻辑 — 注意两级权限检查</span>
+<span class="prop">execute</span>: (<span class="prop">input</span>, <span class="prop">context</span>) <span class="kw">=&gt;</span> <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+  <span class="cm">// === 第一级：目录级权限 ===</span>
+  <span class="kw">const</span> target = <span class="kw">yield*</span> mutation.<span class="fn">resolve</span>({
+    <span class="prop">path</span>: input.<span class="prop">workdir</span> ?? <span class="str">"."</span>,
+    <span class="prop">kind</span>: <span class="str">"directory"</span>
+  })
+  <span class="kw">if</span> (target.<span class="prop">externalDirectory</span>)
+    <span class="kw">yield*</span> permission.<span class="fn">assert</span>({
+      ...LocationMutation.<span class="fn">externalDirectoryPermission</span>(external),
+      <span class="prop">source</span>,  <span class="cm">// 审计追踪：messageID + callID</span>
+    })
+
+  <span class="cm">// === 第二级：命令级权限 ===</span>
+  <span class="kw">yield*</span> permission.<span class="fn">assert</span>({
+    <span class="prop">action</span>: <span class="str">"bash"</span>,
+    <span class="prop">resources</span>: [input.<span class="prop">command</span>],
+    <span class="prop">save</span>: [input.<span class="prop">command</span>],
+    <span class="prop">source</span>,  <span class="cm">// 记录是谁发起的这个操作</span>
+  })
+
+  <span class="cm">// 权限通过后，执行命令</span>
+  <span class="kw">const</span> result = <span class="kw">yield*</span> process.<span class="fn">run</span>(cmd, { <span class="prop">timeout</span>: input.<span class="prop">timeout</span> ?? <span class="num">120000</span> })
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x270f;&#xfe0f;</span> Edit 工具：乐观并发控制</h2>
+  <p>Edit 工具使用 <strong>writeIfUnchanged</strong> 模式——如果文件在你读取后被其他进程修改了，编辑会失败：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/tool/edit.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 乐观并发控制：写入前检查文件是否被修改</span>
+<span class="kw">const</span> <span class="fn">unableToEdit</span> = &lt;<span class="tp">A</span>, <span class="tp">E</span>, <span class="tp">R</span>&gt;(<span class="prop">effect</span>: <span class="tp">Effect</span>&lt;<span class="tp">A</span>, <span class="tp">E</span>, <span class="tp">R</span>&gt;) <span class="kw">=&gt;</span>
+  effect.<span class="fn">pipe</span>(
+    <span class="tp">Effect</span>.<span class="fn">mapError</span>((<span class="prop">error</span>) <span class="kw">=&gt;</span>
+      error <span class="kw">instanceof</span> FileMutation.<span class="tp">StaleContentError</span>
+        ? <span class="kw">new</span> <span class="tp">ToolFailure</span>({
+            <span class="prop">message</span>: <span class="str">"File changed after permission approval. Read it again before editing."</span>
+          })
+        : <span class="kw">new</span> <span class="tp">ToolFailure</span>({ <span class="prop">message</span>: <span class="str">`Unable to edit ${input.path}`</span> })
+    ),
+  )
+    </div>
+  </div>
+
+  <div class="callout callout-info">
+    <div class="callout-title">&#x1f4a1; 为什么这样做？</div>
+    <div class="callout-body">想象你读取了文件，准备编辑。但就在你审批权限的几秒内，<strong>另一个 Agent 或用户</strong>修改了同一个文件。如果直接写入，你的编辑会覆盖对方的修改。StaleContentError 让 LLM 知道需要<strong>重新读取文件</strong>后再编辑。</div>
+  </div>
+
+  <h2><span class="icon">&#x1f3d7;&#xfe0f;</span> Schema 的四重用途</h2>
+  <p>每个工具的 Input/Output Schema 同时承担四项职责：</p>
+  <table class="comparison-table">
+    <thead><tr><th>用途</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><strong>TypeScript 类型</strong></td><td><code>typeof Input.Type</code> 自动推断参数类型</td></tr>
+      <tr><td><strong>运行时验证</strong></td><td>校验 LLM 返回的参数是否合法</td></tr>
+      <tr><td><strong>JSON Schema</strong></td><td>生成给 LLM 看的工具参数格式描述</td></tr>
+      <tr><td><strong>注解描述</strong></td><td><code>.annotate({description: "..."})</code> 出现在工具定义中</td></tr>
+    </tbody>
+  </table>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>WeakMap Runtime</strong> 模式：工具定义是 frozen object，行为藏在 WeakMap 中，实现封装和轻量</li>
+      <li><strong>Bash 工具</strong>实行双阶段权限：目录级 + 命令级，附带审计追踪</li>
+      <li><strong>Edit 工具</strong>使用 writeIfUnchanged 实现乐观并发控制，防止覆盖</li>
+      <li><strong>Schema 四重用途</strong>：类型推断 + 验证 + JSON Schema + 注解描述</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 5 章练习</div>
+    <div class="quiz-question" id="q5-1">
+      <div class="quiz-prompt">1. 工具定义使用 WeakMap 而不是普通 class 的主要原因是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q5-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. WeakMap 比class 执行更快</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 封装行为数据，工具对象轻量且不可变，GC 友好</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. WeakMap 支持序列化到 JSON</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为 TypeScript 不支持 class</span></div>
+      </div>
+      <div class="quiz-explanation" id="q5-1-exp">&#x1f4a1; WeakMap 模式的核心优势是<strong>封装</strong>（消费者看不到 execute 函数）、<strong>轻量</strong>（frozen object 几乎无开销）、<strong>GC 友好</strong>（WeakMap 不会阻止垃圾回收）。</div>
+    </div>
+    <div class="quiz-question" id="q5-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：Bash 工具的 <code>source</code> 参数（包含 messageID 和 callID）在权限系统中的作用是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q5-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 用于缓存权限结果，避免重复检查</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 审计追踪——记录是哪条 AI 消息、哪个工具调用触发的权限请求</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 用于去重，防止同一消息重复执行同一命令</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 用于向 LLM 报告权限被拒绝的原因</span></div>
+      </div>
+      <div class="quiz-explanation" id="q5-2-exp">&#x1f4a1; <code>source</code> 字段实现<strong>审计追踪</strong>——当权限请求发送给用户时，用户能看到是哪条 AI 消息（messageID）中的哪个工具调用（callID）在请求执行操作。这让用户能做出更明智的审批决定。</div>
+    </div>
+    <div class="quiz-question" id="q5-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：Edit 工具遇到 StaleContentError 后，为什么告诉 LLM "Read it again" 而不是自动重试？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q5-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为自动重试会增加 API 调用次数</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 因为文件已被修改，LLM 需要看到新内容才能决定如何编辑</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为权限系统不允许连续的 edit 操作</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q5-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为工具执行只能重试一次</span></div>
+      </div>
+      <div class="quiz-explanation" id="q5-3-exp">&#x1f4a1; 文件被修改意味着<strong>编辑的上下文已改变</strong>。如果盲目重试旧的编辑操作，可能会应用到错误的位置或覆盖新的改动。让 LLM 重新读取文件，看到新内容后再决定如何编辑，是更安全的策略。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q5',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q5-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(4)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(6)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 6: Session Management ===== -->
+<div class="chapter" id="chapter-6">
+  <h1 class="chapter-title">第 6 章：Session 管理</h1>
+  <p class="chapter-subtitle">Branded ID、消息编解码与 Projector 模式</p>
+
+  <h2><span class="icon">&#x1f3f7;&#xfe0f;</span> Branded ID — 防止 ID 混用的类型安全</h2>
+  <p>OpenCode 使用 <strong>Branded Type</strong>（品牌类型）来区分不同实体的 ID。即使它们底层都是 string，TypeScript 也会阻止你把 Session ID 传给需要 Message ID 的函数：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session/message-id.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// Branded ID：验证前缀 + 名义类型</span>
+<span class="kw">export const</span> <span class="tp">ID</span> = <span class="tp">Schema</span>.<span class="tp">String</span>
+  .<span class="fn">check</span>(<span class="tp">Schema</span>.<span class="fn">isStartsWith</span>(<span class="str">"msg_"</span>))   <span class="cm">// 验证前缀</span>
+  .<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">brand</span>(<span class="str">"Session.Message.ID"</span>))  <span class="cm">// 名义类型品牌</span>
+
+<span class="cm">// 附带工厂方法</span>
+<span class="cm">// ID.create() 自动生成 "msg_xxxxxx" 格式的 ID</span>
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; 编译时安全</div>
+    <div class="callout-body">
+      <code>Session.ID</code> 和 <code>Message.ID</code> 底层都是 string，但 TypeScript 不允许互相赋值。如果你误把 session ID 传给了需要 message ID 的函数，<strong>编译时就会报错</strong>，而不是运行时出 bug。
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4ac;</span> 消息类型系统</h2>
+  <p>Session 中的消息使用 <strong>Tagged Union</strong> 来区分不同类型：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session/message.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 8 种消息类型的 Tagged Union</span>
+<span class="kw">export const</span> <span class="tp">Message</span> = <span class="tp">Schema</span>.<span class="fn">Union</span>([
+  <span class="tp">AgentSwitched</span>, <span class="tp">ModelSwitched</span>, <span class="cm">// Agent/模型切换</span>
+  <span class="tp">User</span>, <span class="tp">Synthetic</span>,             <span class="cm">// 用户输入</span>
+  <span class="tp">System</span>,                        <span class="cm">// 系统消息</span>
+  <span class="tp">Shell</span>,                         <span class="cm">// Shell 命令输出</span>
+  <span class="tp">Assistant</span>,                     <span class="cm">// AI 回复</span>
+  <span class="tp">Compaction</span>,                    <span class="cm">// 压缩标记</span>
+]).<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">toTaggedUnion</span>(<span class="str">"type"</span>))
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f504;</span> 消息编解码流程</h2>
+  <p>消息存储在 SQLite 中，采用<strong>拆分行</strong>模式：id 和 type 是独立列，其余数据存在 JSON blob 中：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session/projector.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 编解码器</span>
+<span class="kw">const</span> <span class="fn">decodeMessage</span> = <span class="tp">Schema</span>.<span class="fn">decodeUnknownSync</span>(<span class="tp">SessionMessage</span>.<span class="tp">Message</span>)
+<span class="kw">const</span> <span class="fn">encodeMessage</span> = <span class="tp">Schema</span>.<span class="fn">encodeSync</span>(<span class="tp">SessionMessage</span>.<span class="tp">Message</span>)
+
+<span class="cm">// 从数据库行 &#x2192; 类型化消息</span>
+<span class="kw">const</span> <span class="fn">decodeRow</span> = (<span class="prop">row</span>) <span class="kw">=&gt;</span> <span class="fn">decodeMessage</span>({
+  ...row.<span class="prop">data</span>,        <span class="cm">// JSON blob 展开为消息字段</span>
+  <span class="prop">id</span>: row.<span class="prop">id</span>,         <span class="cm">// 独立列</span>
+  <span class="prop">type</span>: row.<span class="prop">type</span>,     <span class="cm">// 独立列（也是 Tagged Union 的判别器）</span>
+})
+
+<span class="cm">// 类型化消息 &#x2192; 数据库写入</span>
+<span class="kw">const</span> <span class="fn">updateMessage</span> = (<span class="prop">message</span>) <span class="kw">=&gt;</span> {
+  <span class="kw">const</span> encoded = <span class="fn">encodeMessage</span>(message)
+  <span class="kw">const</span> { <span class="prop">id</span>, <span class="prop">type</span>, ...<span class="prop">data</span> } = encoded
+  <span class="kw">return</span> db.<span class="fn">update</span>(table).<span class="fn">set</span>({ <span class="prop">type</span>, <span class="prop">data</span> }).<span class="fn">where</span>(...).<span class="fn">run</span>()
+    .<span class="fn">pipe</span>(<span class="tp">Effect</span>.<span class="fn">orDie</span>)  <span class="cm">// 数据库失败 = 不可恢复，直接崩溃</span>
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4dd;</span> prompt 方法：不可中断的原子操作</h2>
+  <p>Session 的 <code>prompt</code> 方法用 <code>Effect.uninterruptible</code> 包装，确保"接收消息 + 调度执行"的原子性：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/session.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// prompt 必须是原子的：要么完整地接收消息并调度，要么什么都不做</span>
+<span class="prop">prompt</span>: (<span class="prop">input</span>) <span class="kw">=&gt;</span> <span class="tp">Effect</span>.<span class="fn">uninterruptible</span>(   <span class="cm">// 不可中断！</span>
+  <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+    <span class="cm">// 1. 接收并持久化用户消息</span>
+    <span class="kw">yield*</span> sessionInput.<span class="fn">admit</span>(input)
+    <span class="cm">// 2. 调度 Session Runner 执行</span>
+    <span class="kw">yield*</span> <span class="fn">enqueueWake</span>(sessionID)
+  })
+)
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>Branded ID</strong>：前缀验证 + 名义类型，编译时防止 ID 混用</li>
+      <li><strong>Tagged Union</strong>：8 种消息类型，<code>type</code> 字段做判别器</li>
+      <li><strong>消息编解码</strong>：decodeRow &#x2192; 类型化操作 &#x2192; encodeSync &#x2192; 写回数据库</li>
+      <li><strong>Effect.uninterruptible</strong>：确保 prompt 的原子性</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 6 章练习</div>
+    <div class="quiz-question" id="q6-1">
+      <div class="quiz-prompt">1. Branded Type 的主要作用是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q6-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 让代码运行更快</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 在编译时区分结构相同但语义不同的类型（如 Session ID vs Message ID）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 减少内存使用</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 让 JSON 序列化更简单</span></div>
+      </div>
+      <div class="quiz-explanation" id="q6-1-exp">&#x1f4a1; Branded Type 通过添加名义类型标签，让 TypeScript 区分结构相同但语义不同的类型。<code>Session.ID</code> 和 <code>Message.ID</code> 都是 string，但 TypeScript 不允许互相赋值，在编译时就能发现 ID 混用的 bug。</div>
+    </div>
+    <div class="quiz-question" id="q6-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：消息存储时为什么把 <code>id</code> 和 <code>type</code> 作为独立列而非放在 JSON blob 中？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q6-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 JSON 不支持 id 和 type 字段</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 独立列可以被索引，加速按类型查询和按 ID 查找</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 SQLite 不支持 JSON 类型</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 为了减少 JSON 序列化的开销</span></div>
+      </div>
+      <div class="quiz-explanation" id="q6-2-exp">&#x1f4a1; 将 <code>id</code> 和 <code>type</code> 作为独立列可以用 SQLite 索引加速查询——比如"查找所有 type=tool 的消息"或"按 ID 查找特定消息"。如果放在 JSON blob 中，每次查询都需要解析 JSON，性能会差很多。</div>
+    </div>
+    <div class="quiz-question" id="q6-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 <code>prompt</code> 方法需要 <code>Effect.uninterruptible</code>？如果用户在"接收消息"和"调度执行"之间中断了会发生什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q6-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 消息会被保存但永远不会被执行，造成"丢失消息"</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 消息会被执行两次</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 不会有任何问题</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q6-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 系统会自动重试</span></div>
+      </div>
+      <div class="quiz-explanation" id="q6-3-exp">&#x1f4a1; 如果在 admit（消息已入库）和 enqueueWake（调度执行）之间被中断，消息已经被持久化但永远不会被执行。这就是一个<strong>不一致状态</strong>——用户以为消息发出了，但 Agent 不会处理它。<code>uninterruptible</code> 确保这两步要么都完成，要么都不执行。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q6',['B','B','A'])">提交答案</button>
+    <div class="quiz-score" id="q6-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(5)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(7)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 7: Message Flow & Event Sourcing ===== -->
+<div class="chapter" id="chapter-7">
+  <h1 class="chapter-title">第 7 章：消息流与事件溯源</h1>
+  <p class="chapter-subtitle">深入 commitSyncEvent 事务与 Projector 原子一致性</p>
+
+  <h2><span class="icon">&#x1f4be;</span> 事件定义与同步语义</h2>
+  <p>每个事件用 <code>event.define()</code> 声明，可选地标记为<strong>同步事件</strong>（durable），获得递增序列号和持久化：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/event.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 事件定义：type + 可选 sync + schema</span>
+<span class="kw">const</span> <span class="tp">ToolCalled</span> = <span class="fn">define</span>({
+  <span class="prop">type</span>: <span class="str">"session.next.tool.called"</span>,
+  <span class="prop">sync</span>: {
+    <span class="prop">version</span>: <span class="num">1</span>,
+    <span class="prop">aggregate</span>: <span class="str">"sessionID"</span>,  <span class="cm">// 聚合键：按 sessionID 分组序列号</span>
+  },
+  <span class="prop">schema</span>: {
+    <span class="prop">sessionID</span>: <span class="tp">Schema</span>.<span class="tp">String</span>,
+    <span class="prop">tool</span>: <span class="tp">Schema</span>.<span class="tp">String</span>,
+    <span class="prop">input</span>: <span class="tp">Schema</span>.<span class="tp">Any</span>,
+  }
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f512;</span> commitSyncEvent — 事务性提交</h2>
+  <p>同步事件的提交在一个<strong>数据库事务</strong>中完成，保证原子性：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（伪代码）</span>
+      <span class="code-source">packages/core/src/event.ts commitSyncEvent 流程</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// commitSyncEvent 的内部流程（简化）</span>
+<span class="kw">function</span> <span class="fn">commitSyncEvent</span>(<span class="prop">event</span>) {
+  <span class="kw">return</span> <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+    <span class="kw">const</span> aggregateID = event.<span class="prop">data</span>[event.<span class="prop">aggregate</span>]
+
+    <span class="cm">// === 在数据库事务中执行以下操作 ===</span>
+    <span class="kw">yield*</span> db.<span class="fn">transaction</span>(<span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+      <span class="cm">// 1. 读取当前序列号</span>
+      <span class="kw">const</span> seq = <span class="kw">yield*</span> <span class="fn">readSequence</span>(aggregateID)
+      <span class="cm">// 2. 运行 commit guards（业务校验）</span>
+      <span class="kw">yield*</span> <span class="fn">runGuards</span>(event, seq)
+      <span class="cm">// 3. 运行 Projectors（更新读模型）&#x2190; 关键！</span>
+      <span class="kw">yield*</span> <span class="fn">runProjectors</span>(event)
+      <span class="cm">// 4. 写入序列号 + 插入事件</span>
+      <span class="kw">yield*</span> <span class="fn">writeSequence</span>(aggregateID, seq + <span class="num">1</span>)
+      <span class="kw">yield*</span> <span class="fn">insertEvent</span>(event, seq + <span class="num">1</span>)
+    }))
+
+    <span class="cm">// 事务成功后：通知 PubSub 订阅者</span>
+    <span class="kw">yield*</span> <span class="fn">notifySubscribers</span>(aggregateID, event)
+  })
+}
+    </div>
+  </div>
+
+  <div class="callout callout-danger">
+    <div class="callout-title">&#x26a0;&#xfe0f; 关键保证</div>
+    <div class="callout-body">Projector 在<strong>同一个数据库事务</strong>中执行。这意味着：如果 Projector 失败，整个事务回滚，事件也不会被记录。这保证了<strong>事件和读模型永远一致</strong>。</div>
+  </div>
+
+  <h2><span class="icon">&#x1f4ca;</span> aggregateEvents — 历史回放 + 实时订阅</h2>
+  <p>获取某个聚合的事件流时，OpenCode 先从数据库读取历史事件，再无缝切换到实时 PubSub：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（伪代码）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// aggregateEvents = 历史回放 + 实时流</span>
+<span class="kw">function</span> <span class="fn">aggregateEvents</span>(<span class="prop">id</span>) {
+  <span class="cm">// 先从数据库读取所有历史事件</span>
+  <span class="kw">const</span> historical = db.<span class="fn">queryEvents</span>(id)
+  <span class="cm">// 然后订阅实时 PubSub</span>
+  <span class="kw">const</span> live = pubsub.<span class="fn">subscribe</span>(id)
+  <span class="cm">// 用 Stream.concat 无缝拼接</span>
+  <span class="kw">return</span> <span class="tp">Stream</span>.<span class="fn">concat</span>(historical, live)
+}
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>同步事件</strong>通过 <code>sync</code> 块获得序列号和持久化</li>
+      <li><strong>commitSyncEvent</strong> 在事务中执行：读序列号 &#x2192; 校验 &#x2192; Projector &#x2192; 写入</li>
+      <li><strong>Projector</strong> 在事务内执行，保证事件与读模型的一致性</li>
+      <li><strong>aggregateEvents</strong> 用历史回放 + 实时 PubSub 实现无缝事件流</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 7 章练习</div>
+    <div class="quiz-question" id="q7-1">
+      <div class="quiz-prompt">1. Projector 在 commitSyncEvent 的什么位置执行？为什么这很重要？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q7-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 事务之外，事件提交后异步执行</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 事务之内，保证事件和读模型的原子一致性</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 事务之内，但 Projector 失败不会回滚事件</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 在所有事件批量提交后才执行</span></div>
+      </div>
+      <div class="quiz-explanation" id="q7-1-exp">&#x1f4a1; Projector 在<strong>同一个数据库事务</strong>中执行。如果 Projector 失败，整个事务回滚，事件也不会被记录。这保证了<strong>事件序列和投影状态永远一致</strong>，不会出现"事件存在但投影没更新"的不一致状态。</div>
+    </div>
+    <div class="quiz-question" id="q7-2">
+      <div class="quiz-prompt">2. <code>aggregateEvents</code> 如何保证历史事件和实时事件不重叠、不丢失？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q7-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 历史事件读取完毕后，再订阅 PubSub，使用序列号去重</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 所有事件都从数据库读取，不使用 PubSub</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. PubSub 会自动过滤已读事件</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 用时间戳去重</span></div>
+      </div>
+      <div class="quiz-explanation" id="q7-2-exp">&#x1f4a1; 历史事件读取完毕后记录最后的序列号，然后订阅 PubSub。实时事件中序列号 &#x2264; 最后序列号的会被过滤掉（去重），大于的则是新事件（不丢失）。</div>
+    </div>
+    <div class="quiz-question" id="q7-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：如果 Projector 改为事务外异步执行，可能出现什么问题？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q7-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 性能会变差</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 事件已记录但投影可能未更新，导致用户看到过期的状态</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 事件可能会被重复记录</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q7-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 数据库连接会耗尽</span></div>
+      </div>
+      <div class="quiz-explanation" id="q7-3-exp">&#x1f4a1; 如果 Projector 在事务外异步执行，就会出现<strong>最终一致性</strong>问题：事件已经持久化，但投影（读模型）还没更新。用户可能看到工具调用还没完成（投影未更新），但事件已经记录了。这在交互式系统中会造成混乱——用户看到的 UI 状态与实际状态不一致。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q7',['B','A','B'])">提交答案</button>
+    <div class="quiz-score" id="q7-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(6)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(8)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 8: Agent Configuration ===== -->
+<div class="chapter" id="chapter-8">
+  <h1 class="chapter-title">第 8 章：Agent 配置</h1>
+  <p class="chapter-subtitle">Schema.Class 定义、Immer State 管理与默认选择链</p>
+
+  <h2><span class="icon">&#x1f4dd;</span> Schema.Class — 自验证的领域类</h2>
+  <p>Agent 的配置用 <code>Schema.Class</code> 定义——它同时是 TypeScript 类型、运行时验证器和可实例化的类：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/agent.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="kw">export class</span> <span class="tp">Info</span> <span class="kw">extends</span> <span class="tp">Schema</span>.<span class="fn">Class</span>&lt;<span class="tp">Info</span>&gt;(<span class="str">"AgentV2.Info"</span>)({
+  <span class="prop">id</span>:          <span class="tp">ID</span>,                              <span class="cm">// Branded ID</span>
+  <span class="prop">model</span>:      <span class="tp">ModelRef</span>.<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">optional</span>),   <span class="cm">// 可选模型</span>
+  <span class="prop">system</span>:     <span class="tp">Schema</span>.<span class="tp">String</span>.<span class="fn">pipe</span>(<span class="tp">Schema</span>.<span class="fn">optional</span>),
+  <span class="prop">mode</span>:       <span class="tp">Schema</span>.<span class="fn">Literals</span>([<span class="str">"subagent"</span>, <span class="str">"primary"</span>, <span class="str">"all"</span>]),
+  <span class="prop">hidden</span>:     <span class="tp">Schema</span>.<span class="tp">Boolean</span>,
+  <span class="prop">permissions</span>: <span class="tp">PermissionSchema</span>.<span class="tp">Ruleset</span>,      <span class="cm">// 权限规则集</span>
+}) {}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f9e0;</span> Immer State — 不可变数据，可变 API</h2>
+  <p>Agent 状态管理使用 Immer 的<strong> draft 模式</strong>——你用可变 API 修改数据，Immer 底层产生新的不可变对象：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/agent.ts State 管理（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 用 Immer draft 创建可变 API，底层产生不可变更新</span>
+<span class="kw">const</span> state = <span class="fn">State</span>.<span class="fn">create</span>&lt;<span class="tp">Data</span>, <span class="tp">Editor</span>&gt;({
+  <span class="prop">initial</span>: () <span class="kw">=&gt;</span> ({ <span class="prop">agents</span>: <span class="kw">new</span> <span class="tp">Map</span>() }),
+  <span class="prop">editor</span>: (<span class="prop">draft</span>) <span class="kw">=&gt;</span> ({
+    <span class="fn">update</span>: (<span class="prop">id</span>, <span class="prop">fn</span>) <span class="kw">=&gt;</span> {
+      <span class="cm">// draft 是可变的，但 Immer 会产生不可变的新状态</span>
+      <span class="kw">const</span> current = draft.<span class="prop">agents</span>.<span class="fn">get</span>(id) ?? <span class="fn">castDraft</span>(<span class="tp">Info</span>.<span class="fn">empty</span>(id))
+      <span class="kw">if</span> (!draft.<span class="prop">agents</span>.<span class="fn">has</span>(id)) draft.<span class="prop">agents</span>.<span class="fn">set</span>(id, current)
+      <span class="fn">fn</span>(current)  <span class="cm">// 调用者可以可变地修改 current</span>
+    },
+  }),
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f3af;</span> 默认选择优先链</h2>
+  <p>当没有指定 Agent 时，系统按优先级选择：</p>
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">选择优先级</span></div>
+    <div class="code-content">
+<span class="cm">// Agent 选择优先链</span>
+<span class="cm">// 1. 用户显式指定的默认 Agent（最高优先级）</span>
+<span class="cm">// 2. 名为 "build" 的 Agent（约定大于配置）</span>
+<span class="cm">// 3. 第一个非隐藏的 primary Agent（兜底）</span>
+    </div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>Schema.Class</strong> 同时是类型、验证器和类，定义自验证的领域对象</li>
+      <li><strong>Immer State</strong> 用可变 API 修改，底层产生不可变更新</li>
+      <li><strong>默认选择链</strong>：用户指定 &#x2192; "build" &#x2192; 第一个非隐藏 primary</li>
+      <li>Agent 的 <code>mode</code> 区分 primary（用户可选）、subagent（内部调用）、all（两者兼可）</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 8 章练习</div>
+    <div class="quiz-question" id="q8-1">
+      <div class="quiz-prompt">1. Agent 的 <code>mode: "subagent"</code> 和 <code>mode: "primary"</code> 的核心区别是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q8-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. subagent 不支持工具调用</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. primary 可被用户选择，subagent 只能被其他 Agent 内部调用</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. subagent 使用不同的数据库</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. primary 速度更快</span></div>
+      </div>
+      <div class="quiz-explanation" id="q8-1-exp">&#x1f4a1; <code>primary</code> 模式的 Agent 出现在用户可选列表中（如 build、plan），用户可以在 UI 中切换。<code>subagent</code> 模式的 Agent 在 UI 中隐藏，只能由其他 Agent 通过编程方式内部调用。</div>
+    </div>
+    <div class="quiz-question" id="q8-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：在 Immer State 的 <code>update(id, fn)</code> 中，<code>fn(current)</code> 的 <code>current</code> 是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q8-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 原始的不可变状态对象</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. Immer 的 Proxy draft，修改它实际上创建新对象</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 一个 JSON 字符串</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 一个 Promise</span></div>
+      </div>
+      <div class="quiz-explanation" id="q8-2-exp">&#x1f4a1; <code>current</code> 是 Immer 的 <strong>Proxy draft</strong>。你可以在 <code>fn</code> 中像修改普通对象一样修改它（<code>current.name = "new"</code>），但 Immer 底层会拦截这些修改，生成一个全新的不可变对象，原始对象不受影响。</div>
+    </div>
+    <div class="quiz-question" id="q8-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 Agent 选择优先检查名为 "build" 的 Agent，而不是简单地选第一个注册的？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q8-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 build 是最快的 Agent</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. "约定大于配置"——build 是用户期望的开发 Agent，即使注册顺序变化也能正确选择</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 build 是唯一有写权限的 Agent</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q8-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为第一个注册的不一定是可用的</span></div>
+      </div>
+      <div class="quiz-explanation" id="q8-3-exp">&#x1f4a1; 这是<strong>"约定大于配置"</strong>的设计哲学。"build" 是 OpenCode 约定的默认开发 Agent 名称。即使插件注册了其他 Agent（注册顺序不确定），系统总能正确选择 build 作为默认。如果依赖注册顺序，不同环境可能选到不同的 Agent。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q8',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q8-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(7)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(9)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 9: Permission System ===== -->
+<div class="chapter" id="chapter-9">
+  <h1 class="chapter-title">第 9 章：权限系统</h1>
+  <p class="chapter-subtitle">Deferred 异步握手与三种回复模式</p>
+
+  <h2><span class="icon">&#x1f512;</span> 权限规则与匹配</h2>
+  <p>权限规则包含三个要素：<code>action</code>（操作类型）、<code>resource</code>（资源匹配模式）、<code>effect</code>（效果）。</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/core/src/permission.ts evaluate（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 权限评估：last-match-wins，默认 ask</span>
+<span class="kw">export function</span> <span class="fn">evaluate</span>(<span class="prop">action</span>: <span class="tp">string</span>, <span class="prop">resource</span>: <span class="tp">string</span>, ...<span class="prop">rulesets</span>: <span class="tp">Ruleset</span>[]): <span class="tp">Rule</span> {
+  <span class="kw">return</span> (
+    rulesets
+      .<span class="fn">flat</span>()
+      .<span class="fn">findLast</span>((<span class="prop">rule</span>) <span class="kw">=&gt;</span>          <span class="cm">// 最后匹配的规则获胜</span>
+        Wildcard.<span class="fn">match</span>(action, rule.<span class="prop">action</span>) &&
+        Wildcard.<span class="fn">match</span>(resource, rule.<span class="prop">resource</span>)
+      ) ?? {
+        <span class="prop">action</span>, <span class="prop">resource</span>: <span class="str">"*"</span>,
+        <span class="prop">effect</span>: <span class="str">"ask"</span>        <span class="cm">// 默认：询问用户</span>
+      }
+  )
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f91d;</span> Deferred — 异步握手模式</h2>
+  <p>权限系统的核心是 <strong>Deferred</strong> 模式——它桥接了<strong>工具执行线程</strong>（需要权限）和<strong>用户 UI 线程</strong>（审批权限）：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（伪代码）</span>
+      <span class="code-source">packages/core/src/permission.ts assert 流程</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// assert 流程：工具线程一侧</span>
+<span class="kw">function</span> <span class="fn">assert</span>(<span class="prop">input</span>) {
+  <span class="kw">const</span> rule = <span class="fn">evaluate</span>(input.<span class="prop">action</span>, input.<span class="prop">resource</span>, ...)
+
+  <span class="kw">if</span> (rule.<span class="prop">effect</span> === <span class="str">"deny"</span>)
+    <span class="kw">return</span> <span class="tp">Effect</span>.<span class="fn">fail</span>(<span class="kw">new</span> <span class="tp">DeniedError</span>())
+
+  <span class="kw">if</span> (rule.<span class="prop">effect</span> === <span class="str">"allow"</span>)
+    <span class="kw">return</span> <span class="tp">Effect</span>.<span class="fn">succeed</span>(<span class="kw">void</span> <span class="num">0</span>)
+
+  <span class="cm">// effect === "ask"：创建一个待决请求，挂起等待用户响应</span>
+  <span class="kw">const</span> deferred = <span class="kw">yield*</span> <span class="tp">Deferred</span>.<span class="fn">make</span>()
+  pendingRequests.<span class="fn">add</span>({ input, deferred })
+  <span class="kw">yield*</span> events.<span class="fn">publish</span>(<span class="fn">Asked</span>({ input }))   <span class="cm">// 通知 UI</span>
+  <span class="kw">yield*</span> <span class="tp">Deferred</span>.<span class="fn">await</span>(deferred)         <span class="cm">// 挂起！等 UI 回复</span>
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f504;</span> reply 的三种模式</h2>
+  <p>当用户回复权限请求时，有三种选择：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（伪代码）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// reply 流程：UI 线程一侧</span>
+<span class="kw">function</span> <span class="fn">reply</span>(<span class="prop">requestID</span>, <span class="prop">decision</span>) {
+  <span class="kw">switch</span> (decision) {
+    <span class="kw">case</span> <span class="str">"reject"</span>:
+      <span class="cm">// 拒绝：中断当前请求，同时拒绝同 Session 的所有其他 pending 请求</span>
+      <span class="tp">Deferred</span>.<span class="fn">fail</span>(deferred, <span class="kw">new</span> <span class="tp">RejectedError</span>())
+      rejectAllPendingForSession(sessionID)
+      <span class="kw">break</span>
+
+    <span class="kw">case</span> <span class="str">"once"</span>:
+      <span class="cm">// 仅允许这一次</span>
+      <span class="tp">Deferred</span>.<span class="fn">succeed</span>(deferred, <span class="kw">void</span> <span class="num">0</span>)
+      <span class="kw">break</span>
+
+    <span class="kw">case</span> <span class="str">"always"</span>:
+      <span class="cm">// 永久允许：保存规则 &#x2192; 级联解决其他匹配的 pending 请求</span>
+      <span class="fn">saveRule</span>(newRule)
+      <span class="tp">Deferred</span>.<span class="fn">succeed</span>(deferred, <span class="kw">void</span> <span class="num">0</span>)
+      <span class="cm">// 级联：检查其他 pending 请求，如果新规则允许它们，也一并解决</span>
+      <span class="fn">resolveMatchingPending</span>(newRule)
+      <span class="kw">break</span>
+  }
+}
+    </div>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">&#x1f44d; "always" 的级联效果</div>
+    <div class="callout-body">当用户选择"always allow"时，系统不仅解决当前请求，还<strong>主动检查并解决</strong>其他被同一新规则覆盖的 pending 请求。这意味着用户不需要逐个审批相似的操作。</div>
+  </div>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>evaluate</strong>：last-match-wins，默认 effect 为 "ask"</li>
+      <li><strong>Deferred 异步握手</strong>：工具线程 await，UI 线程 resolve/fail</li>
+      <li><strong>reply 三种模式</strong>：reject（级联拒绝）、once（单次允许）、always（永久 + 级联解决）</li>
+      <li><strong>审计追踪</strong>：source 字段记录 messageID + callID</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 9 章练习</div>
+    <div class="quiz-question" id="q9-1">
+      <div class="quiz-prompt">1. Deferred 在权限系统中的作用是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q9-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 延迟执行工具</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 桥接工具执行线程和用户 UI 线程，让工具代码 await 等待用户审批</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 缓存权限决策结果</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 加密权限请求</span></div>
+      </div>
+      <div class="quiz-explanation" id="q9-1-exp">&#x1f4a1; <code>Deferred</code> 是一个一次性同步原语。工具执行代码调用 <code>Deferred.await</code> 挂起等待，用户在 UI 中审批后调用 <code>Deferred.succeed</code> 或 <code>Deferred.fail</code> 解除挂起。两个线程通过 Deferred 实现了<strong>异步握手</strong>。</div>
+    </div>
+    <div class="quiz-question" id="q9-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：如果用户选择 "reject"，系统会做什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q9-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 只拒绝当前请求</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 拒绝当前请求，同时拒绝同 Session 的所有其他 pending 请求</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 拒绝当前请求，并永久禁止该操作</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 终止整个 Session</span></div>
+      </div>
+      <div class="quiz-explanation" id="q9-2-exp">&#x1f4a1; "reject" 会<strong>级联拒绝</strong>同 Session 的所有其他 pending 请求。这是合理的设计——如果用户拒绝了某个操作，说明他不信任当前 Agent 的行为，不应该继续执行其他待决操作。</div>
+    </div>
+    <div class="quiz-question" id="q9-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 "always" 模式要级联解决其他 pending 请求，而不是让它们各自等待？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q9-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 为了减少内存使用</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 用户体验：用户说"总是允许"，相似操作应自动通过，避免反复弹窗</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 pending 请求有超时限制</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q9-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 为了保证事件顺序</span></div>
+      </div>
+      <div class="quiz-explanation" id="q9-3-exp">&#x1f4a1; 用户体验驱动的设计。当用户说"总是允许 npm install"，他期望之后所有 <code>npm install</code> 命令都自动通过。如果仍然弹窗等待逐一审批，违背了"always"的语义，用户体验很差。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q9',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q9-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(8)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(10)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 10: Session Runner Deep Dive (NEW) ===== -->
+<div class="chapter" id="chapter-10">
+  <h1 class="chapter-title">第 10 章：Session Runner 深度剖析</h1>
+  <p class="chapter-subtitle">双层循环、FiberSet 并行工具执行与上下文压缩</p>
+
+  <div class="callout callout-warning">
+    <div class="callout-title">&#x26a0;&#xfe0f; 本章难度最高</div>
+    <div class="callout-body">Session Runner 是 OpenCode 最复杂的模块——它是 Agent 的"大脑"，协调 LLM 调用、工具执行、用户中断等所有异步流程。理解本章需要掌握前面所有章节的知识。</div>
+  </div>
+
+  <h2><span class="icon">&#x1f504;</span> 双层循环架构</h2>
+  <p>Runner 的核心是一个<strong>双层嵌套循环</strong>：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（简化）</span>
+      <span class="code-source">packages/core/src/session/runner/llm.ts</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 外层循环：处理队列中的用户消息</span>
+<span class="kw">while</span> (openActivity) {
+  <span class="cm">// 内层循环：处理单条消息的工具调用链（最多 MAX_STEPS=25 轮）</span>
+  <span class="kw">for</span> (<span class="kw">let</span> step = <span class="num">0</span>; step &lt; MAX_STEPS; step++) {
+    needsContinuation = <span class="kw">yield*</span> <span class="fn">runTurn</span>(sessionID, promotion)
+
+    <span class="cm">// 检查是否有"steer"消息（用户在执行中发送的修正）</span>
+    <span class="kw">if</span> (!needsContinuation)
+      needsContinuation = <span class="kw">yield*</span> <span class="fn">hasPending</span>(sessionID, <span class="str">"steer"</span>)
+    <span class="kw">if</span> (!needsContinuation) <span class="kw">break</span>
+  }
+
+  <span class="cm">// 内层循环结束后，检查队列中是否还有新消息</span>
+  openActivity = <span class="kw">yield*</span> <span class="fn">hasPending</span>(sessionID, <span class="str">"queue"</span>)
+}
+    </div>
+  </div>
+
+  <div class="diagram">
+    <div class="diagram-title">双层循环架构</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;">
+      <div class="flow-step" style="border-color:var(--accent-blue);min-width:340px;">&#x1f4e5; 用户消息入队</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--accent-purple);min-width:340px;border-width:2px;">&#x1f504; 外层循环：检查队列</div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div style="border:2px dashed var(--accent-green);border-radius:12px;padding:12px;">
+        <div class="flow-step" style="border-color:var(--accent-green);min-width:300px;">&#x1f9e0; runTurn：调用 LLM</div>
+        <div class="flow-arrow">&#x2193;</div>
+        <div class="flow-step" style="border-color:var(--accent-orange);min-width:300px;">&#x1f527; FiberSet 并行执行工具</div>
+        <div class="flow-arrow">&#x2193;</div>
+        <div class="flow-step" style="border-color:var(--accent-cyan);min-width:300px;">&#x1f4e4; 工具结果送回 LLM</div>
+        <div class="flow-arrow">&#x2193;</div>
+        <div class="flow-step" style="border-color:var(--text-muted);min-width:300px;">&#x1f504; 继续或跳出（step &lt; 25）</div>
+      </div>
+      <div class="flow-arrow">&#x2193;</div>
+      <div class="flow-step" style="border-color:var(--accent-purple);min-width:340px;">&#x2705; 检查队列中是否有新消息</div>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x26a1;</span> FiberSet — 并行工具执行</h2>
+  <p>当 LLM 在一次响应中返回<strong>多个工具调用</strong>时，OpenCode 使用 <code>FiberSet</code> 并行执行它们：</p>
+
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">TypeScript（伪代码）</span></div>
+    <div class="code-content">
+<span class="cm">// 工具并行执行：不等前一个完成再执行下一个</span>
+<span class="kw">const</span> toolFibers = <span class="kw">yield*</span> <span class="tp">FiberSet</span>.<span class="fn">make</span>()
+
+<span class="cm">// 每个 tool-call 立即 fork 为独立 Fiber</span>
+<span class="kw">for</span> (<span class="kw">const</span> toolCall <span class="kw">of</span> response.<span class="prop">toolCalls</span>) {
+  <span class="kw">yield*</span> <span class="tp">FiberSet</span>.<span class="fn">run</span>(toolFibers, <span class="tp">Effect</span>.<span class="fn">gen</span>(<span class="kw">function*</span> () {
+    <span class="kw">const</span> result = <span class="kw">yield*</span> <span class="fn">executeTool</span>(toolCall)
+    <span class="kw">yield*</span> <span class="fn">publishResult</span>(result)
+  }))
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4a1;</span> TurnTransition — 用 Defect 实现安全重建</h2>
+  <p>当 Agent 或模型在执行中被切换时，Runner 需要安全地重建当前 turn。OpenCode 用 <strong>Effect Defect</strong>（不可恢复的异常）来中断当前执行流：</p>
+
+  <div class="code-block">
+    <div class="code-header"><span class="code-lang">TypeScript（伪代码）</span></div>
+    <div class="code-content">
+<span class="cm">// 如果检测到 Agent/Model 切换，抛出 TurnTransitionError</span>
+<span class="cm">// 外层循环捕获后，用新的配置重建 turn</span>
+<span class="kw">if</span> (agentChanged || modelChanged) {
+  <span class="kw">yield*</span> <span class="tp">Effect</span>.<span class="fn">die</span>(<span class="kw">new</span> <span class="tp">TurnTransitionError</span>({ <span class="prop">reason</span> }))
+}
+
+<span class="cm">// 外层捕获后重建</span>
+<span class="tp">Effect</span>.<span class="fn">catchAllDefect</span>(runTurn, (<span class="prop">defect</span>) <span class="kw">=&gt;</span> {
+  <span class="kw">if</span> (defect <span class="kw">instanceof</span> <span class="tp">TurnTransitionError</span>)
+    <span class="kw">return</span> <span class="fn">runTurn</span>(sessionID, <span class="str">"rebuild"</span>)  <span class="cm">// 用新配置重跑</span>
+})
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4ca;</span> 上下文压缩</h2>
+  <p>当对话历史接近 LLM 的上下文窗口上限时，Runner 调用 <code>compactIfNeeded</code>：</p>
+  <ul>
+    <li>用 LLM 对旧消息做<strong>摘要压缩</strong></li>
+    <li>生成一个 <strong>Compaction</strong> 消息替代原始历史</li>
+    <li>压缩后，当前 turn 会自动重建（用新的压缩历史）</li>
+  </ul>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li><strong>双层循环</strong>：外层处理消息队列，内层处理工具调用链（MAX_STEPS=25）</li>
+      <li><strong>FiberSet</strong>：多个工具调用并行 fork 执行，不串行等待</li>
+      <li><strong>TurnTransition</strong>：用 Effect Defect 安全中断和重建 turn</li>
+      <li><strong>上下文压缩</strong>：LLM 摘要旧消息，避免超出上下文窗口</li>
+      <li><strong>Steer 消息</strong>：用户可在 Agent 执行中注入修正</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 10 章练习</div>
+    <div class="quiz-question" id="q10-1">
+      <div class="quiz-prompt">1. Runner 的内层循环在什么条件下会跳出？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q10-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 只在达到 MAX_STEPS 时跳出</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. LLM 不再调用工具 且 没有新的 steer 消息</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 用户按 Ctrl+C</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 所有工具都执行完毕</span></div>
+      </div>
+      <div class="quiz-explanation" id="q10-1-exp">&#x1f4a1; 内层循环跳出需要两个条件同时满足：(1) LLM 不再调用工具（任务完成），(2) 没有新的 steer 消息（用户没有中途插入新指令）。即使 LLM 停止了工具调用，如果有 steer 消息，循环会继续。</div>
+    </div>
+    <div class="quiz-question" id="q10-2">
+      <div class="quiz-prompt">2. <em>代码追踪题</em>：FiberSet.run 和顺序执行工具调用的主要区别是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q10-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. FiberSet.run 执行完一个再执行下一个</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. FiberSet.run 立即 fork 所有工具，并行执行，不串行等待</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. FiberSet.run 比顺序执行更安全</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. FiberSet.run 会忽略工具调用错误</span></div>
+      </div>
+      <div class="quiz-explanation" id="q10-2-exp">&#x1f4a1; <code>FiberSet.run</code> 将每个工具调用 fork 为独立的 Fiber（轻量级线程），所有工具<strong>并行执行</strong>。如果 LLM 返回 3 个工具调用（如同时读 3 个文件），它们会同时开始执行，而不是等第一个完成再执行第二个。这显著减少了总执行时间。</div>
+    </div>
+    <div class="quiz-question" id="q10-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 TurnTransition 用 Effect Defect（不可恢复异常）而不是普通的 try/catch？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q10-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 Defect 更快</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 因为 TurnTransition 不是业务错误，是控制流——Defect 会穿透所有 Effect 层直达最外层，不会被中间的 catchTag 拦截</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 TypeScript 不支持 try/catch</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q10-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为 Defect 会自动重试</span></div>
+      </div>
+      <div class="quiz-explanation" id="q10-3-exp">&#x1f4a1; Effect 的错误处理是分层的：<code>catchTag</code> 只捕获特定类型的<strong>业务错误</strong>，而 Defect（缺陷）<strong>穿透所有中间层</strong>，只有显式的 <code>catchAllDefect</code> 才能捕获。TurnTransition 是控制流信号，不是错误——用 Defect 确保它不会被中间的 <code>catchTag</code> 误拦截，直接到达最外层的重建逻辑。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q10',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q10-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(9)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(11)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+<!-- ===== Chapter 11: TUI ===== -->
+<div class="chapter" id="chapter-11">
+  <h1 class="chapter-title">第 11 章：TUI 终端界面</h1>
+  <p class="chapter-subtitle">Context Provider 嵌套与组件化终端 UI</p>
+
+  <h2><span class="icon">&#x1f5a5;&#xfe0f;</span> TUI 技术架构</h2>
+  <p>OpenCode 的 TUI 使用 <strong>SolidJS + OpenTUI</strong> 构建——用写 Web 组件的方式写终端应用：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript（简化）</span>
+      <span class="code-source">packages/tui/src/app.tsx</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// TUI 应用：Provider 嵌套模式</span>
+<span class="kw">function</span> <span class="fn">App</span>() {
+  <span class="kw">return</span> (
+    &lt;<span class="tp">ErrorBoundary</span>&gt;
+      &lt;<span class="tp">ThemeProvider</span>&gt;            <span class="cm">{/* 主题 */}</span>
+        &lt;<span class="tp">RouteProvider</span>&gt;           <span class="cm">{/* 路由 */}</span>
+          &lt;<span class="tp">ProjectProvider</span>&gt;       <span class="cm">{/* 项目信息 */}</span>
+            &lt;<span class="tp">DataProvider</span>&gt;         <span class="cm">{/* SDK 数据层 */}</span>
+              &lt;<span class="tp">Switch</span>&gt;
+                &lt;<span class="tp">Match</span> when={route === <span class="str">"/home"</span>}&gt;
+                  &lt;<span class="tp">Home</span> /&gt;
+                &lt;/<span class="tp">Match</span>&gt;
+                &lt;<span class="tp">Match</span> when={route.startsWith(<span class="str">"/session"</span>)}&gt;
+                  &lt;<span class="tp">Session</span> /&gt;
+                &lt;/<span class="tp">Match</span>&gt;
+              &lt;/<span class="tp">Switch</span>&gt;
+            &lt;/<span class="tp">DataProvider</span>&gt;
+          &lt;/<span class="tp">ProjectProvider</span>&gt;
+        &lt;/<span class="tp">RouteProvider</span>&gt;
+      &lt;/<span class="tp">ThemeProvider</span>&gt;
+    &lt;/<span class="tp">ErrorBoundary</span>&gt;
+  )
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f3a8;</span> 消息组件渲染</h2>
+  <p>对话页根据消息类型切换渲染组件：</p>
+  <table class="comparison-table">
+    <thead><tr><th>消息类型</th><th>渲染组件</th><th>UI 表现</th></tr></thead>
+    <tbody>
+      <tr><td><code>User</code></td><td>ChatBubble</td><td>用户气泡，显示文本和附件</td></tr>
+      <tr><td><code>Assistant</code></td><td>MarkdownBlock</td><td>Markdown 渲染，含代码高亮</td></tr>
+      <tr><td><code>Tool (pending)</code></td><td>ToolSpinner</td><td>旋转加载器</td></tr>
+      <tr><td><code>Tool (running)</code></td><td>ToolOutput</td><td>实时输出流</td></tr>
+      <tr><td><code>Tool (completed)</code></td><td>ToolResult</td><td>折叠式结果面板</td></tr>
+      <tr><td><code>Shell</code></td><td>TerminalBlock</td><td>仿终端输出</td></tr>
+    </tbody>
+  </table>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li>TUI 使用 SolidJS + OpenTUI，用 Web 组件模式构建终端界面</li>
+      <li>Provider 嵌套管理全局状态（主题、路由、项目、数据）</li>
+      <li>消息组件根据 type 字段动态切换渲染方式</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 11 章练习</div>
+    <div class="quiz-question" id="q11-1">
+      <div class="quiz-prompt">1. TUI 的 Provider 嵌套模式解决了什么问题？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q11-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 提高渲染速度</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 让深层组件可以通过 Context 访问全局数据，无需逐层传递 props</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 减少内存使用</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 支持 CSS 动画</span></div>
+      </div>
+      <div class="quiz-explanation" id="q11-1-exp">&#x1f4a1; Provider 嵌套（也叫 Context Provider 模式）让深层组件通过 <code>useContext</code> 直接访问全局数据（主题、路由、项目信息等），而不需要通过每一层组件的 props 传递。这避免了"props drilling"问题。</div>
+    </div>
+    <div class="quiz-question" id="q11-2">
+      <div class="quiz-prompt">2. 按 <code>Tab</code> 键在 TUI 中的作用？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q11-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 缩进代码</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 在 build 和 plan Agent 之间切换</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 切换主题</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 关闭对话框</span></div>
+      </div>
+      <div class="quiz-explanation" id="q11-2-exp">&#x1f4a1; Tab 键在 build（开发模式）和 plan（只读规划模式）之间切换。两个 Agent 有不同的权限和能力。</div>
+    </div>
+    <div class="quiz-question" id="q11-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么 OpenCode 选择用 Web 技术（SolidJS）构建终端 UI，而不是用 ncurses 等传统 TUI 库？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q11-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 ncurses 不支持颜色</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. Web 技术有成熟的组件化、状态管理和响应式更新模式，开发效率更高</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 ncurses 需要 C 语言</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q11-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 因为 Web 技术渲染更快</span></div>
+      </div>
+      <div class="quiz-explanation" id="q11-3-exp">&#x1f4a1; Web 技术带来了<strong>组件化</strong>（可复用的 UI 块）、<strong>响应式状态管理</strong>（数据变化自动更新 UI）、<strong>声明式渲染</strong>等成熟模式。这些在传统 TUI 库中需要手动管理，开发复杂度高得多。OpenTUI 框架将这些 Web 模式映射到终端渲染。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q11',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q11-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(10)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(12)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 12: Plugin & Config System ===== -->
+<div class="chapter" id="chapter-12">
+  <h1 class="chapter-title">第 12 章：插件与配置系统</h1>
+  <p class="chapter-subtitle">Hooks Visitor 模式与可组合的插件架构</p>
+
+  <h2><span class="icon">&#x1f527;</span> 配置分层结构</h2>
+  <div class="diagram">
+    <div class="diagram-title">配置层级（优先级从低到高）</div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">
+      <div class="arch-box green" style="min-width:300px;">&#x1f4e6; 内置默认配置</div>
+      <div class="flow-arrow" style="color:var(--text-muted);">&#x2191; 覆盖</div>
+      <div class="arch-box blue" style="min-width:300px;">&#x1f4c1; 项目配置（.opencode/settings.json）</div>
+      <div class="flow-arrow" style="color:var(--text-muted);">&#x2191; 覆盖</div>
+      <div class="arch-box purple" style="min-width:300px;">&#x1f464; 用户配置（~/.opencode/settings.json）</div>
+      <div class="flow-arrow" style="color:var(--text-muted);">&#x2191; 覆盖</div>
+      <div class="arch-box orange" style="min-width:300px;">&#x1f4cb; 运行时覆盖（CLI 参数、环境变量）</div>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f50c;</span> 插件 Hooks — Visitor 模式</h2>
+  <p>插件通过 <strong>Hooks 接口</strong>介入系统。Hooks 使用 Visitor 模式——<code>input</code> 只读，<code>output</code> 可变：</p>
+
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">packages/plugin/src/index.ts（简化）</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// 插件就是一个返回 Hooks 对象的异步函数</span>
+<span class="kw">export type</span> <span class="tp">Plugin</span> = (
+  <span class="prop">input</span>: <span class="tp">PluginInput</span>,
+  <span class="prop">options</span>?: <span class="tp">PluginOptions</span>
+) <span class="kw">=&gt;</span> <span class="tp">Promise</span>&lt;<span class="tp">Hooks</span>&gt;
+
+<span class="cm">// Hooks 接口示例：Visitor 模式</span>
+<span class="cm">// input 是只读的上下文，output 是可变的结果</span>
+<span class="str">"chat.params"</span>?: (
+  <span class="prop">input</span>: { <span class="prop">sessionID</span>: <span class="tp">string</span>; <span class="prop">agent</span>: <span class="tp">string</span>; <span class="prop">model</span>: <span class="tp">Model</span>; <span class="prop">message</span>: <span class="tp">UserMessage</span> },
+  <span class="prop">output</span>: { <span class="prop">temperature</span>: <span class="tp">number</span>; <span class="prop">topP</span>: <span class="tp">number</span>; <span class="prop">maxOutputTokens</span>: <span class="tp">number</span> | <span class="tp">undefined</span> },
+) <span class="kw">=&gt;</span> <span class="tp">Promise</span>&lt;<span class="tp">void</span>&gt;
+
+<span class="cm">// 插件可以修改 output 的字段来改变行为</span>
+<span class="cm">// output.temperature = 0.7  &#x2192;  覆盖默认温度</span>
+    </div>
+  </div>
+
+  <h3>&#x1f4cb; Hooks 生命周期分类</h3>
+  <table class="comparison-table">
+    <thead><tr><th>阶段</th><th>Hook</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td>预执行</td><td><code>tool.execute.before</code></td><td>拦截/修改工具参数</td></tr>
+      <tr><td>后执行</td><td><code>tool.execute.after</code></td><td>处理/记录工具结果</td></tr>
+      <tr><td>参数调整</td><td><code>chat.params</code></td><td>修改 LLM 调用参数</td></tr>
+      <tr><td>消息变换</td><td><code>chat.messages.transform</code></td><td>修改发送给 LLM 的消息</td></tr>
+      <tr><td>权限</td><td><code>permission.ask</code></td><td>自定义权限决策</td></tr>
+      <tr><td>认证</td><td><code>auth</code></td><td>OAuth/API Key 流程</td></tr>
+    </tbody>
+  </table>
+
+  <div class="conclusion-card">
+    <h3>&#x1f4dd; 本章小结</h3>
+    <ul>
+      <li>配置采用<strong>分层覆盖</strong>机制：默认 &#x2192; 项目 &#x2192; 用户 &#x2192; 运行时</li>
+      <li>插件通过 <strong>Hooks Visitor 模式</strong>介入系统：input 只读，output 可变</li>
+      <li>插件是简单的异步函数，无类继承、无生命周期方法</li>
+    </ul>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 12 章练习</div>
+    <div class="quiz-question" id="q12-1">
+      <div class="quiz-prompt">1. 插件 Hooks 的 Visitor 模式中，<code>output</code> 参数为什么是可变的？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q12-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为 TypeScript 不支持不可变对象</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 让多个插件可以依次修改同一个 output，无需返回值合并</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 为了提高性能</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 为了支持异步操作</span></div>
+      </div>
+      <div class="quiz-explanation" id="q12-1-exp">&#x1f4a1; 可变的 output 让<strong>多个插件可以依次修改同一个对象</strong>，而不需要定义如何合并返回值。插件 A 设置 <code>output.temperature = 0.5</code>，插件 B 设置 <code>output.topP = 0.9</code>，两个修改独立生效，不需要框架定义复杂的合并策略。</div>
+    </div>
+    <div class="quiz-question" id="q12-2">
+      <div class="quiz-prompt">2. 如果项目配置和用户配置都设置了 <code>models.default</code>，哪个生效？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q12-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 项目配置（优先级更高）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 用户配置（优先级更高）</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 两者合并</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 报错</span></div>
+      </div>
+      <div class="quiz-explanation" id="q12-2-exp">&#x1f4a1; 用户配置优先级更高。优先级顺序：默认 &#x2192; 项目 &#x2192; 用户 &#x2192; 运行时。高优先级覆盖低优先级的同名字段。</div>
+    </div>
+    <div class="quiz-question" id="q12-3">
+      <div class="quiz-prompt">3. <em>设计分析题</em>：为什么插件定义为简单的异步函数，而不是有生命周期方法的类？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q12-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 因为类不支持异步</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 更简洁、可组合、无状态管理负担——函数式优于面向对象</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 因为 TypeScript 不支持类继承</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q12-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 为了兼容 C++ 插件</span></div>
+      </div>
+      <div class="quiz-explanation" id="q12-3-exp">&#x1f4a1; 函数式插件更<strong>简洁</strong>（一个函数就够）、<strong>可组合</strong>（可以轻松调用其他函数）、<strong>无状态负担</strong>（不需要管理实例状态）。类继承带来生命周期方法的复杂性，而插件的场景只需要"接收上下文，返回 hooks"。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q12',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q12-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(11)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(13)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 13: Build Your Own Mini Agent ===== -->
+<div class="chapter" id="chapter-13">
+  <h1 class="chapter-title">第 13 章：构建你的 Mini Agent</h1>
+  <p class="chapter-subtitle">实战项目 —— 构建含权限、事件溯源和流式输出的 Agent</p>
+
+  <h2><span class="icon">&#x1f3af;</span> 目标</h2>
+  <p>我们将构建一个<strong>进阶版 Mini Coding Agent</strong>，相比原版增加了：</p>
+  <ul>
+    <li>&#x1f527; <strong>6 个工具</strong> — 读/写/编辑/列表/搜索/命令执行</li>
+    <li>&#x1f512; <strong>权限系统</strong> — 规则匹配 + 默认拒绝 + ask 模式</li>
+    <li>&#x1f4ca; <strong>事件记录</strong> — 记录每次操作的完整历史</li>
+    <li>&#x1f4dd; <strong>上下文管理</strong> — Token 估算和消息截断</li>
+    <li>&#x1f504; <strong>多轮对话</strong> — 支持连续对话保留历史</li>
+  </ul>
+
+  <h2><span class="icon">&#x1f3d7;&#xfe0f;</span> Step 1：类型定义与权限系统</h2>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">mini-agent.ts — 对应 OpenCode 的 packages/core/src/permission.ts</span>
+      <button class="code-toggle" onclick="toggleCode(this)">展开</button>
+    </div>
+    <div class="code-content collapsed">
+<span class="cm">// ===== 权限规则类型 =====</span>
+<span class="kw">interface</span> <span class="tp">Rule</span> {
+  <span class="prop">action</span>: <span class="tp">string</span>       <span class="cm">// 操作类型：read/write/edit/bash/glob/grep</span>
+  <span class="prop">resource</span>: <span class="tp">string</span>    <span class="cm">// 资源匹配模式，支持 * 通配符</span>
+  <span class="prop">effect</span>: <span class="str">"allow"</span> | <span class="str">"deny"</span> | <span class="str">"ask"</span>
+}
+
+<span class="cm">// 权限评估：last-match-wins，默认 deny</span>
+<span class="cm">// 对应 OpenCode: packages/core/src/permission.ts evaluate()</span>
+<span class="kw">function</span> <span class="fn">evaluatePermission</span>(<span class="prop">action</span>: <span class="tp">string</span>, <span class="prop">resource</span>: <span class="tp">string</span>, <span class="prop">rules</span>: <span class="tp">Rule</span>[]): <span class="tp">Rule</span>[<span class="str">"effect"</span>] {
+  <span class="kw">for</span> (<span class="kw">let</span> i = rules.<span class="prop">length</span> - <span class="num">1</span>; i >= <span class="num">0</span>; i--) {   <span class="cm">// 从后往前找</span>
+    <span class="kw">const</span> rule = rules[i]
+    <span class="kw">if</span> (<span class="fn">matchWildcard</span>(action, rule.<span class="prop">action</span>) && <span class="fn">matchWildcard</span>(resource, rule.<span class="prop">resource</span>))
+      <span class="kw">return</span> rule.<span class="prop">effect</span>
+  }
+  <span class="kw">return</span> <span class="str">"deny"</span>  <span class="cm">// 默认拒绝</span>
+}
+
+<span class="kw">function</span> <span class="fn">matchWildcard</span>(<span class="prop">str</span>: <span class="tp">string</span>, <span class="prop">pattern</span>: <span class="tp">string</span>): <span class="tp">boolean</span> {
+  <span class="kw">if</span> (pattern === <span class="str">"*"</span>) <span class="kw">return</span> <span class="kw">true</span>
+  <span class="kw">const</span> regex = <span class="kw">new</span> <span class="tp">RegExp</span>(<span class="str">"^"</span> + pattern.<span class="fn">replace</span>(<span class="str">/\*/g</span>, <span class="str">".*"</span>) + <span class="str">"$"</span>)
+  <span class="kw">return</span> regex.<span class="fn">test</span>(str)
+}
+
+<span class="cm">// 默认权限规则（安全优先）</span>
+<span class="kw">const</span> defaultRules: <span class="tp">Rule</span>[] = [
+  { <span class="prop">action</span>: <span class="str">"read"</span>,   <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"allow"</span> },  <span class="cm">// 读取 &#x2705;</span>
+  { <span class="prop">action</span>: <span class="str">"glob"</span>,   <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"allow"</span> },  <span class="cm">// 搜索文件 &#x2705;</span>
+  { <span class="prop">action</span>: <span class="str">"grep"</span>,   <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"allow"</span> },  <span class="cm">// 搜索内容 &#x2705;</span>
+  { <span class="prop">action</span>: <span class="str">"write"</span>,  <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"ask"</span> },   <span class="cm">// 写入 &#x2753;</span>
+  { <span class="prop">action</span>: <span class="str">"edit"</span>,   <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"ask"</span> },   <span class="cm">// 编辑 &#x2753;</span>
+  { <span class="prop">action</span>: <span class="str">"bash"</span>,   <span class="prop">resource</span>: <span class="str">"rm *"</span>, <span class="prop">effect</span>: <span class="str">"deny"</span> }, <span class="cm">// 删除 &#x1f6ab;</span>
+  { <span class="prop">action</span>: <span class="str">"bash"</span>,   <span class="prop">resource</span>: <span class="str">"*"</span>, <span class="prop">effect</span>: <span class="str">"ask"</span> },   <span class="cm">// 其他命令 &#x2753;</span>
+]
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f527;</span> Step 2：工具注册与事件记录</h2>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">mini-agent.ts — 对应 OpenCode 的 packages/core/src/tool/</span>
+      <button class="code-toggle" onclick="toggleCode(this)">展开</button>
+    </div>
+    <div class="code-content collapsed">
+<span class="cm">// ===== 事件记录（对应 OpenCode 的事件溯源）=====</span>
+<span class="kw">interface</span> <span class="tp">Event</span> {
+  <span class="prop">type</span>: <span class="str">"tool.called"</span> | <span class="str">"tool.success"</span> | <span class="str">"tool.error"</span> | <span class="str">"permission.asked"</span> | <span class="str">"permission.denied"</span>
+  <span class="prop">timestamp</span>: <span class="tp">number</span>
+  <span class="prop">data</span>: <span class="tp">Record</span>&lt;<span class="tp">string</span>, <span class="tp">any</span>&gt;
+}
+
+<span class="kw">const</span> eventLog: <span class="tp">Event</span>[] = []   <span class="cm">// 事件日志（实际应持久化到数据库）</span>
+
+<span class="cm">// ===== 6 个工具定义 =====</span>
+<span class="kw">interface</span> <span class="tp">Tool</span> {
+  <span class="prop">name</span>: <span class="tp">string</span>
+  <span class="prop">description</span>: <span class="tp">string</span>
+  <span class="prop">parameters</span>: <span class="tp">any</span>
+  <span class="prop">permission</span>: <span class="tp">string</span>   <span class="cm">// 对应的权限 action</span>
+  <span class="prop">execute</span>: (<span class="prop">params</span>: <span class="tp">any</span>) <span class="kw">=&gt;</span> <span class="tp">Promise</span>&lt;<span class="tp">string</span>&gt;
+}
+
+<span class="kw">const</span> tools: <span class="tp">Record</span>&lt;<span class="tp">string</span>, <span class="tp">Tool</span>&gt; = {
+  <span class="prop">read_file</span>: {
+    <span class="prop">name</span>: <span class="str">"read_file"</span>, <span class="prop">permission</span>: <span class="str">"read"</span>,
+    <span class="prop">description</span>: <span class="str">"读取文件内容"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">path</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"path"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">path</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">try</span> { <span class="kw">return</span> <span class="kw">await</span> <span class="tp">Bun</span>.<span class="fn">file</span>(path).<span class="fn">text</span>() }
+      <span class="kw">catch</span> { <span class="kw">return</span> <span class="str">`错误：无法读取 ${path}`</span> }
+    }
+  },
+  <span class="prop">write_file</span>: {
+    <span class="prop">name</span>: <span class="str">"write_file"</span>, <span class="prop">permission</span>: <span class="str">"write"</span>,
+    <span class="prop">description</span>: <span class="str">"创建或覆盖文件"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">path</span>:{<span class="prop">type</span>:<span class="str">"string"</span>},<span class="prop">content</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"path"</span>,<span class="str">"content"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">path</span>, <span class="prop">content</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">await</span> <span class="tp">Bun</span>.<span class="fn">write</span>(path, content)
+      <span class="kw">return</span> <span class="str">`文件 ${path} 写入成功`</span>
+    }
+  },
+  <span class="prop">edit_file</span>: {
+    <span class="prop">name</span>: <span class="str">"edit_file"</span>, <span class="prop">permission</span>: <span class="str">"edit"</span>,
+    <span class="prop">description</span>: <span class="str">"替换文件中的文本"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">path</span>:{<span class="prop">type</span>:<span class="str">"string"</span>},<span class="prop">old</span>:{<span class="prop">type</span>:<span class="str">"string"</span>},<span class="prop">new</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"path"</span>,<span class="str">"old"</span>,<span class="str">"new"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">path</span>, <span class="prop">old</span>, <span class="prop">new: newStr</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">const</span> content = <span class="kw">await</span> <span class="tp">Bun</span>.<span class="fn">file</span>(path).<span class="fn">text</span>()
+      <span class="kw">if</span> (!content.<span class="fn">includes</span>(old)) <span class="kw">return</span> <span class="str">`未找到匹配文本`</span>
+      <span class="kw">await</span> <span class="tp">Bun</span>.<span class="fn">write</span>(path, content.<span class="fn">replace</span>(old, newStr))
+      <span class="kw">return</span> <span class="str">`编辑成功`</span>
+    }
+  },
+  <span class="prop">list_files</span>: {
+    <span class="prop">name</span>: <span class="str">"list_files"</span>, <span class="prop">permission</span>: <span class="str">"glob"</span>,
+    <span class="prop">description</span>: <span class="str">"列出目录中的文件"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">path</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"path"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">path</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">const</span> dir = <span class="kw">new</span> <span class="tp">Glob</span>(<span class="str">"**/*"</span>)
+      <span class="kw">const</span> files: <span class="tp">string</span>[] = []
+      <span class="kw">for await</span> (<span class="kw">const</span> file <span class="kw">of</span> dir.<span class="fn">scan</span>({ <span class="prop">cwd</span>: path })) files.<span class="fn">push</span>(file)
+      <span class="kw">return</span> files.<span class="fn">join</span>(<span class="str">"\n"</span>) || <span class="str">"空目录"</span>
+    }
+  },
+  <span class="prop">grep_files</span>: {
+    <span class="prop">name</span>: <span class="str">"grep_files"</span>, <span class="prop">permission</span>: <span class="str">"grep"</span>,
+    <span class="prop">description</span>: <span class="str">"在文件中搜索文本"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">pattern</span>:{<span class="prop">type</span>:<span class="str">"string"</span>},<span class="prop">path</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"pattern"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">pattern</span>, <span class="prop">path</span> = <span class="str">"."</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">const</span> proc = <span class="tp">Bun</span>.<span class="fn">spawn</span>([<span class="str">"grep"</span>, <span class="str">"-rn"</span>, pattern, path], { <span class="prop">stdout</span>:<span class="str">"pipe"</span> })
+      <span class="kw">const</span> text = <span class="kw">await</span> <span class="kw">new</span> <span class="tp">Response</span>(proc.<span class="prop">stdout</span>).<span class="fn">text</span>()
+      <span class="kw">return</span> text.<span class="fn">slice</span>(<span class="num">0</span>, <span class="num">2000</span>) || <span class="str">"未找到匹配"</span>
+    }
+  },
+  <span class="prop">run_command</span>: {
+    <span class="prop">name</span>: <span class="str">"run_command"</span>, <span class="prop">permission</span>: <span class="str">"bash"</span>,
+    <span class="prop">description</span>: <span class="str">"执行 Shell 命令"</span>,
+    <span class="prop">parameters</span>: { <span class="prop">type</span>:<span class="str">"object"</span>, <span class="prop">properties</span>:{<span class="prop">command</span>:{<span class="prop">type</span>:<span class="str">"string"</span>}}, <span class="prop">required</span>:[<span class="str">"command"</span>] },
+    <span class="prop">execute</span>: <span class="kw">async</span> ({ <span class="prop">command</span> }) <span class="kw">=&gt;</span> {
+      <span class="kw">const</span> proc = <span class="tp">Bun</span>.<span class="fn">spawn</span>([<span class="str">"sh"</span>, <span class="str">"-c"</span>, command], { <span class="prop">stdout</span>:<span class="str">"pipe"</span>, <span class="prop">stderr</span>:<span class="str">"pipe"</span> })
+      <span class="kw">const</span> stdout = <span class="kw">await</span> <span class="kw">new</span> <span class="tp">Response</span>(proc.<span class="prop">stdout</span>).<span class="fn">text</span>()
+      <span class="kw">return</span> stdout.<span class="fn">slice</span>(<span class="num">0</span>, <span class="num">3000</span>) || <span class="str">"(无输出)"</span>
+    }
+  },
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f504;</span> Step 3：Agent 循环（含权限检查和事件记录）</h2>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">mini-agent.ts — 对应 OpenCode 的 packages/core/src/session/runner/llm.ts</span>
+      <button class="code-toggle" onclick="toggleCode(this)">展开</button>
+    </div>
+    <div class="code-content collapsed">
+<span class="cm">// ===== Token 估算（对应 OpenCode 的上下文管理）=====</span>
+<span class="kw">function</span> <span class="fn">estimateTokens</span>(<span class="prop">messages</span>: <span class="tp">any</span>[]): <span class="tp">number</span> {
+  <span class="kw">return</span> messages.<span class="fn">reduce</span>((<span class="prop">sum</span>, <span class="prop">m</span>) <span class="kw">=&gt;</span>
+    sum + <span class="tp">JSON</span>.<span class="fn">stringify</span>(m).<span class="prop">length</span> / <span class="num">4</span>, <span class="num">0</span>)  <span class="cm">// 粗略估算：4字符≈1token</span>
+}
+
+<span class="cm">// 上下文截断：保留系统消息 + 最近的历史</span>
+<span class="kw">function</span> <span class="fn">truncateContext</span>(<span class="prop">messages</span>: <span class="tp">any</span>[], <span class="prop">maxTokens</span> = <span class="num">8000</span>): <span class="tp">any</span>[] {
+  <span class="kw">if</span> (<span class="fn">estimateTokens</span>(messages) &lt;= maxTokens) <span class="kw">return</span> messages
+  <span class="kw">const</span> system = messages.<span class="fn">filter</span>(<span class="prop">m</span> <span class="kw">=&gt;</span> m.<span class="prop">role</span> === <span class="str">"system"</span>)
+  <span class="kw">const</span> rest = messages.<span class="fn">filter</span>(<span class="prop">m</span> <span class="kw">=&gt;</span> m.<span class="prop">role</span> !== <span class="str">"system"</span>)
+  <span class="cm">// 保留最近的消息，添加压缩标记</span>
+  <span class="kw">return</span> [
+    ...system,
+    { <span class="prop">role</span>: <span class="str">"system"</span>, <span class="prop">content</span>: <span class="str">"[更早的对话已被压缩]"</span> },
+    ...rest.<span class="fn">slice</span>(-<span class="num">10</span>)   <span class="cm">// 保留最近 10 条</span>
+  ]
+}
+
+<span class="cm">// ===== Agent 主循环（对应 OpenCode 的双层循环）=====</span>
+<span class="kw">async function</span> <span class="fn">runAgent</span>(<span class="prop">userMessage</span>: <span class="tp">string</span>, <span class="prop">history</span>: <span class="tp">any</span>[]) {
+  <span class="kw">const</span> MAX_STEPS = <span class="num">15</span>   <span class="cm">// 对应 OpenCode 的 MAX_STEPS=25</span>
+  history.<span class="fn">push</span>({ <span class="prop">role</span>: <span class="str">"user"</span>, <span class="prop">content</span>: userMessage })
+
+  <span class="cm">// 内层循环：工具调用链</span>
+  <span class="kw">for</span> (<span class="kw">let</span> step = <span class="num">0</span>; step &lt; MAX_STEPS; step++) {
+    <span class="cm">// 上下文管理：截断过长的历史</span>
+    <span class="kw">const</span> context = <span class="fn">truncateContext</span>(history)
+
+    <span class="cm">// 调用 LLM</span>
+    <span class="kw">const</span> response = <span class="kw">await</span> <span class="fn">callLLM</span>(context)
+
+    <span class="cm">// 没有工具调用 &#x2192; 任务完成</span>
+    <span class="kw">if</span> (!response.<span class="prop">tool_calls</span>) {
+      history.<span class="fn">push</span>(response)
+      <span class="kw">return</span> response.<span class="prop">content</span>
+    }
+
+    <span class="cm">// 有工具调用 &#x2192; 逐个检查权限并执行</span>
+    history.<span class="fn">push</span>(response)
+    <span class="kw">for</span> (<span class="kw">const</span> toolCall <span class="kw">of</span> response.<span class="prop">tool_calls</span>) {
+      <span class="kw">const</span> tool = tools[toolCall.<span class="prop">function</span>.<span class="prop">name</span>]
+      <span class="kw">const</span> args = <span class="tp">JSON</span>.<span class="fn">parse</span>(toolCall.<span class="prop">function</span>.<span class="prop">arguments</span>)
+
+      <span class="cm">// === 权限检查 ===</span>
+      <span class="kw">const</span> resource = args.<span class="prop">command</span> || args.<span class="prop">path</span> || args.<span class="prop">pattern</span> || <span class="str">"*"</span>
+      <span class="kw">const</span> effect = <span class="fn">evaluatePermission</span>(tool.<span class="prop">permission</span>, resource, defaultRules)
+
+      <span class="kw">if</span> (effect === <span class="str">"deny"</span>) {
+        eventLog.<span class="fn">push</span>({ <span class="prop">type</span>: <span class="str">"permission.denied"</span>, <span class="prop">timestamp</span>: <span class="tp">Date</span>.<span class="fn">now</span>(), <span class="prop">data</span>: { <span class="prop">tool</span>: tool.<span class="prop">name</span>, <span class="prop">resource</span> } })
+        history.<span class="fn">push</span>({ <span class="prop">role</span>: <span class="str">"tool"</span>, <span class="prop">tool_call_id</span>: toolCall.<span class="prop">id</span>, <span class="prop">content</span>: <span class="str">`权限被拒绝：${tool.permission} ${resource}`</span> })
+        <span class="kw">continue</span>
+      }
+
+      <span class="kw">if</span> (effect === <span class="str">"ask"</span>) {
+        console.<span class="fn">log</span>(<span class="str">`&#x26a0;&#xfe0f; 权限请求：${tool.name}(${JSON.stringify(args)})`</span>)
+        <span class="cm">// 实际实现中这里会用 Deferred 等待用户输入</span>
+        <span class="cm">// 为简化演示，我们自动允许</span>
+      }
+
+      <span class="cm">// === 执行工具 ===</span>
+      eventLog.<span class="fn">push</span>({ <span class="prop">type</span>: <span class="str">"tool.called"</span>, <span class="prop">timestamp</span>: <span class="tp">Date</span>.<span class="fn">now</span>(), <span class="prop">data</span>: { <span class="prop">tool</span>: tool.<span class="prop">name</span>, <span class="prop">args</span> } })
+      <span class="kw">const</span> result = <span class="kw">await</span> tool.<span class="fn">execute</span>(args)
+      eventLog.<span class="fn">push</span>({ <span class="prop">type</span>: <span class="str">"tool.success"</span>, <span class="prop">timestamp</span>: <span class="tp">Date</span>.<span class="fn">now</span>(), <span class="prop">data</span>: { <span class="prop">tool</span>: tool.<span class="prop">name</span>, <span class="prop">result</span>: result.<span class="fn">slice</span>(<span class="num">0</span>,<span class="num">100</span>) } })
+
+      history.<span class="fn">push</span>({ <span class="prop">role</span>: <span class="str">"tool"</span>, <span class="prop">tool_call_id</span>: toolCall.<span class="prop">id</span>, <span class="prop">content</span>: result })
+    }
+  }
+  <span class="kw">return</span> <span class="str">"达到最大步数限制"</span>
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f680;</span> Step 4：多轮对话主程序</h2>
+  <div class="code-block">
+    <div class="code-header">
+      <span class="code-lang">TypeScript</span>
+      <span class="code-source">mini-agent.ts — 对应 OpenCode 的外层循环</span>
+    </div>
+    <div class="code-content">
+<span class="cm">// ===== 主程序：多轮对话（对应 OpenCode 的外层循环）=====</span>
+<span class="kw">const</span> conversationHistory: <span class="tp">any</span>[] = [
+  { <span class="prop">role</span>: <span class="str">"system"</span>, <span class="prop">content</span>: <span class="str">"你是一个编程助手。使用工具来帮助用户。每次操作前会检查权限。"</span> }
+]
+
+console.<span class="fn">log</span>(<span class="str">"&#x1f916; Mini Coding Agent 已启动！"</span>)
+console.<span class="fn">log</span>(<span class="str">"支持的工具: read_file, write_file, edit_file, list_files, grep_files, run_command"</span>)
+console.<span class="fn">log</span>(<span class="str">"输入 exit 退出，输入 events 查看事件日志"</span>)
+
+<span class="cm">// 外层循环：处理消息队列</span>
+<span class="kw">while</span> (<span class="kw">true</span>) {
+  <span class="kw">const</span> input = <span class="fn">prompt</span>(<span class="str">"\n你: "</span>)
+  <span class="kw">if</span> (input === <span class="str">"exit"</span>) <span class="kw">break</span>
+  <span class="kw">if</span> (input === <span class="str">"events"</span>) {
+    console.<span class="fn">log</span>(<span class="str">"\n&#x1f4cb; 事件日志:"</span>)
+    eventLog.<span class="fn">forEach</span>(<span class="prop">e</span> <span class="kw">=&gt;</span> console.<span class="fn">log</span>(<span class="str">`  [${new Date(e.timestamp).toISOString()}] ${e.type}: ${JSON.stringify(e.data).slice(0,80)}`</span>))
+    <span class="kw">continue</span>
+  }
+  <span class="kw">if</span> (!input) <span class="kw">continue</span>
+
+  console.<span class="fn">log</span>(<span class="str">"\n&#x1f9e0; Agent 正在思考..."</span>)
+  <span class="kw">const</span> result = <span class="kw">await</span> <span class="fn">runAgent</span>(input, conversationHistory)
+  console.<span class="fn">log</span>(<span class="str">`\n&#x1f916; Agent: ${result}`</span>)
+  console.<span class="fn">log</span>(<span class="str">`&#x1f4ca; Token 估算: ~${Math.round(estimateTokens(conversationHistory))}`</span>)
+}
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4ca;</span> Mini Agent vs OpenCode 对比</h2>
+  <table class="comparison-table">
+    <thead><tr><th>特性</th><th>Mini Agent</th><th>OpenCode</th></tr></thead>
+    <tbody>
+      <tr><td>工具系统</td><td>6 个工具 + 权限检查</td><td>12+ 工具 + WeakMap Runtime</td></tr>
+      <tr><td>权限</td><td>规则匹配 + 默认拒绝 + ask</td><td>Deferred 异步握手 + once/always/reject</td></tr>
+      <tr><td>事件</td><td>内存中的数组</td><td>SQLite + 事务性 Projector</td></tr>
+      <tr><td>上下文管理</td><td>简单截断 + Token 估算</td><td>LLM 摘要压缩（Compaction）</td></tr>
+      <tr><td>并行执行</td><td>串行执行工具</td><td>FiberSet 并行执行</td></tr>
+      <tr><td>Agent 循环</td><td>单层循环</td><td>双层循环 + Steer 消息</td></tr>
+      <tr><td>LLM 支持</td><td>单一 API</td><td>多 Provider + Route 四轴组合</td></tr>
+      <tr><td>UI</td><td>命令行文本</td><td>SolidJS + OpenTUI 全功能 TUI</td></tr>
+    </tbody>
+  </table>
+
+  <div class="conclusion-card" style="border-color: rgba(63,185,80,0.3); background: linear-gradient(135deg, rgba(63,185,80,0.05), rgba(88,166,255,0.05));">
+    <h3 style="color: var(--accent-green);">&#x1f3c6; 恭喜！</h3>
+    <p>你已经构建了一个包含权限系统、事件记录和上下文管理的 Mini Agent！虽然相比 OpenCode 还有很多简化，但它包含了核心的架构思想。代码中的注释标注了每部分对应的 OpenCode 源文件，方便你进一步深入研究。</p>
+  </div>
+
+  <div class="quiz-section">
+    <div class="quiz-title">&#x1f4dd; 第 13 章练习</div>
+    <div class="quiz-question" id="q13-1">
+      <div class="quiz-prompt">1. Mini Agent 的权限系统在什么时机会阻止工具执行？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q13-1','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 工具执行后检查结果</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-1','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 工具执行前，通过 evaluatePermission 检查规则</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-1','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 只有危险命令才会被检查</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-1','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 所有操作都需要用户手动确认</span></div>
+      </div>
+      <div class="quiz-explanation" id="q13-1-exp">&#x1f4a1; 权限检查在<strong>工具执行前</strong>进行。evaluatePermission 根据规则列表评估操作，如果返回 "deny" 则不执行工具，直接将拒绝消息送回 LLM。这对应 OpenCode 的 <code>permission.assert()</code> 调用。</div>
+    </div>
+    <div class="quiz-question" id="q13-2">
+      <div class="quiz-prompt">2. <em>设计分析题</em>：Mini Agent 的 <code>truncateContext</code> 使用简单截断，而 OpenCode 使用 LLM 摘要压缩。截断方案的主要缺点是什么？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q13-2','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 截断比摘要更慢</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-2','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 截断会丢失关键信息（如工具调用结果），导致 Agent "忘记"之前做了什么</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-2','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 截断不能减少 Token 数量</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-2','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 截断会损坏 JSON 格式</span></div>
+      </div>
+      <div class="quiz-explanation" id="q13-2-exp">&#x1f4a1; 简单截断会<strong>丢失关键信息</strong>——Agent 之前读取的文件内容、工具执行结果、用户的早期需求都可能被截掉。而 LLM 摘要压缩能保留<strong>关键信息</strong>（如"用户要求创建 User 类，已创建完毕"），Agent 不会"忘记"上下文。</div>
+    </div>
+    <div class="quiz-question" id="q13-3">
+      <div class="quiz-prompt">3. 如果你要给 Mini Agent 添加第二个 Agent（只读模式），需要修改哪些部分？</div>
+      <div class="quiz-options">
+        <div class="quiz-option" onclick="selectOption(this,'q13-3','A')"><div class="quiz-radio"></div><span class="quiz-option-text">A. 只需修改权限规则列表</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-3','B')"><div class="quiz-radio"></div><span class="quiz-option-text">B. 需要：定义新 Agent 配置（含只读权限规则）、修改 Agent 选择逻辑、增加 Agent 切换机制</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-3','C')"><div class="quiz-radio"></div><span class="quiz-option-text">C. 只需删除写操作的工具</span></div>
+        <div class="quiz-option" onclick="selectOption(this,'q13-3','D')"><div class="quiz-radio"></div><span class="quiz-option-text">D. 只需修改 system prompt</span></div>
+      </div>
+      <div class="quiz-explanation" id="q13-3-exp">&#x1f4a1; 添加一个只读 Agent 需要：(1) 定义新的 Agent 配置对象（包含 deny write/edit/bash 的权限规则），(2) 添加 Agent 选择逻辑（如根据 Tab 键切换），(3) 在 runAgent 中根据当前 Agent 选择对应的权限规则。OpenCode 的 Agent 系统就是这样设计的。</div>
+    </div>
+    <button class="quiz-submit" onclick="submitQuiz('q13',['B','B','B'])">提交答案</button>
+    <div class="quiz-score" id="q13-score"></div>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(12)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(14)">下一章 <span class="arrow">&#x2192;</span></button>
+  </div>
+</div>
+
+
+<!-- ===== Chapter 14: Summary & Next Steps ===== -->
+<div class="chapter" id="chapter-14">
+  <h1 class="chapter-title">第 14 章：总结与进阶路线</h1>
+  <p class="chapter-subtitle">回顾所学，掌握源码导航地图</p>
+
+  <h2><span class="icon">&#x1f4ca;</span> 知识体系回顾</h2>
+  <div class="diagram">
+    <div class="diagram-title">架构模式速查表</div>
+    <div class="arch-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+      <div class="arch-box blue">
+        <strong>Context.Service</strong><br/><small style="color:var(--text-muted)">类型安全 DI</small>
+      </div>
+      <div class="arch-box green">
+        <strong>Layer 组合</strong><br/><small style="color:var(--text-muted)">声明式依赖图</small>
+      </div>
+      <div class="arch-box purple">
+        <strong>WeakMap Runtime</strong><br/><small style="color:var(--text-muted)">工具定义封装</small>
+      </div>
+      <div class="arch-box orange">
+        <strong>Branded Type</strong><br/><small style="color:var(--text-muted)">ID 类型安全</small>
+      </div>
+      <div class="arch-box red">
+        <strong>Deferred 握手</strong><br/><small style="color:var(--text-muted)">异步权限交互</small>
+      </div>
+      <div class="arch-box cyan">
+        <strong>FiberSet</strong><br/><small style="color:var(--text-muted)">并行工具执行</small>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f4c1;</span> 完整源码导航地图</h2>
+  <table class="comparison-table">
+    <thead><tr><th>你想了解...</th><th>看这个文件</th><th>核心模式</th></tr></thead>
+    <tbody>
+      <tr><td>Effect DI 模式</td><td><code>packages/core/src/event.ts</code></td><td>Context.Service + Layer</td></tr>
+      <tr><td>事件溯源</td><td><code>packages/core/src/event.ts</code></td><td>commitSyncEvent + Projector</td></tr>
+      <tr><td>工具定义</td><td><code>packages/llm/src/tool.ts</code></td><td>Schema + JSON Schema 生成</td></tr>
+      <tr><td>工具 Runtime</td><td><code>packages/core/src/tool/tool.ts</code></td><td>WeakMap 模式</td></tr>
+      <tr><td>Bash 工具</td><td><code>packages/core/src/tool/bash.ts</code></td><td>双阶段权限 + Effect.gen</td></tr>
+      <tr><td>Edit 工具</td><td><code>packages/core/src/tool/edit.ts</code></td><td>乐观并发控制</td></tr>
+      <tr><td>消息类型</td><td><code>packages/core/src/session/message.ts</code></td><td>Tagged Union</td></tr>
+      <tr><td>Session 投影</td><td><code>packages/core/src/session/projector.ts</code></td><td>事务内 Projector</td></tr>
+      <tr><td>Agent 配置</td><td><code>packages/core/src/agent.ts</code></td><td>Schema.Class + Immer State</td></tr>
+      <tr><td>权限评估</td><td><code>packages/core/src/permission.ts</code></td><td>Deferred + last-match-wins</td></tr>
+      <tr><td>Runner 循环</td><td><code>packages/core/src/session/runner/llm.ts</code></td><td>双层循环 + FiberSet</td></tr>
+      <tr><td>LLM 流式事件</td><td><code>packages/llm/src/schema/events.ts</code></td><td>Tagged Union 流</td></tr>
+      <tr><td>Route 组合</td><td><code>packages/llm/src/route/client.ts</code></td><td>四轴正交组合</td></tr>
+      <tr><td>插件 Hooks</td><td><code>packages/plugin/src/index.ts</code></td><td>Visitor 模式</td></tr>
+      <tr><td>TUI 应用</td><td><code>packages/tui/src/app.tsx</code></td><td>Provider 嵌套</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="icon">&#x1f680;</span> 进阶学习路线</h2>
+  <div class="callout callout-info">
+    <div class="callout-title">&#x1f4da; 推荐学习路径</div>
+    <div class="callout-body">
+      <ol>
+        <li><strong>深入 Effect 框架</strong> &#x2192; 理解 Effect 3.x 的 Ref、Hub、STM 等高级 API</li>
+        <li><strong>阅读 Session Runner 源码</strong> &#x2192; 逐行追踪 runTurnAttempt 的完整实现</li>
+        <li><strong>学习 AI SDK</strong> &#x2192; Vercel AI SDK，掌握 LLM 集成的最佳实践</li>
+        <li><strong>研究 MCP 协议</strong> &#x2192; 理解标准化的工具集成方式</li>
+        <li><strong>贡献 OpenCode</strong> &#x2192; 给开源项目提交 PR，在实践中学习</li>
+        <li><strong>构建自己的 Agent</strong> &#x2192; 基于所学架构，构建你自己的 Agent</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2><span class="icon">&#x1f3af;</span> 进阶挑战</h2>
+  <ul>
+    <li><strong>&#x1f3af; 挑战 1</strong>：给 Mini Agent 实现 Deferred 异步权限（用户可输入 y/n/always）</li>
+    <li><strong>&#x1f3af; 挑战 2</strong>：实现事件持久化（写入 JSON 文件，重启后可恢复状态）</li>
+    <li><strong>&#x1f3af; 挑战 3</strong>：用 LLM 实现上下文压缩（用 LLM 摘要旧消息替代简单截断）</li>
+    <li><strong>&#x1f3af; 挑战 4</strong>：添加 FiberSet 并行工具执行（多个工具调用同时执行）</li>
+    <li><strong>&#x1f3af; 挑战 5</strong>：实现第二个 Agent（plan 模式，只读 + 命令需确认）</li>
+    <li><strong>&#x1f3af; 挑战 6</strong>：添加 streaming 输出（逐字显示 LLM 回复）</li>
+    <li><strong>&#x1f3af; 挑战 7</strong>：实现 Steer 消息（执行中注入用户修正）</li>
+    <li><strong>&#x1f3af; 挑战 8</strong>：阅读 OpenCode 的 <code>session/runner/llm.ts</code> 源码，画出完整的执行流程图</li>
+  </ul>
+
+  <div class="conclusion-card" style="border-color: rgba(63,185,80,0.3); background: linear-gradient(135deg, rgba(63,185,80,0.05), rgba(88,166,255,0.05));">
+    <h3 style="color: var(--accent-green);">&#x1f3c6; 恭喜你完成了全部课程！</h3>
+    <p>你已经从零开始，深入源码级别学习了如何构建一个 Coding Agent。你理解了：</p>
+    <ul>
+      <li>Effect 框架的 Context.Service、Layer、Effect.gen、Stream、Schema 五大核心 API</li>
+      <li>LLM Provider 的 Route 四轴正交组合和 generateObject 技巧</li>
+      <li>工具系统的 WeakMap Runtime 模式和乐观并发控制</li>
+      <li>事件溯源的 commitSyncEvent 事务和 Projector 原子一致性</li>
+      <li>权限系统的 Deferred 异步握手和三种回复模式</li>
+      <li>Session Runner 的双层循环、FiberSet 并行执行和上下文压缩</li>
+    </ul>
+    <p><strong>下一步</strong>：打开 OpenCode 的源码，用源码导航地图开始你的探索之旅吧！</p>
+  </div>
+
+  <div class="chapter-nav">
+    <button class="chapter-btn" onclick="showChapter(13)"><span class="arrow">&#x2190;</span> 上一章</button>
+    <button class="chapter-btn" onclick="showChapter(0)">&#x1f3e0; 回到首页</button>
+  </div>
+</div>
+
+</main>
+
+<!-- ========== JavaScript ========== -->
+<script>
+// ===== State Management =====
+const state = {
+  currentChapter: 0,
+  completedChapters: new Set(),
+  quizAnswers: {},
+  searchIndex: null,
+};
+
+// ===== Chapter Navigation =====
+function showChapter(id) {
+  state.currentChapter = id;
+
+  document.querySelectorAll('.chapter').forEach(ch => ch.classList.remove('active'));
+  const target = document.getElementById(`chapter-${id}`);
+  if (target) target.classList.add('active');
+
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.classList.toggle('active', parseInt(item.dataset.chapter) === id);
+  });
+
+  document.getElementById('sidebar').classList.remove('open');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.getElementById('searchResults').classList.remove('visible');
+  history.pushState(null, '', `#chapter-${id}`);
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
+// ===== Code Block Toggle =====
+function toggleCode(btn) {
+  const content = btn.closest('.code-block').querySelector('.code-content');
+  content.classList.toggle('collapsed');
+  btn.textContent = content.classList.contains('collapsed') ? '展开' : '收起';
+}
+
+// ===== Step Through =====
+function showStep(tab, contentId) {
+  const container = tab.closest('.step-through');
+  container.querySelectorAll('.step-tab').forEach(t => t.classList.remove('active'));
+  container.querySelectorAll('.step-content').forEach(c => c.classList.remove('active'));
+  tab.classList.add('active');
+  document.getElementById(contentId).classList.add('active');
+}
+
+// ===== Quiz System =====
+function selectOption(element, questionId, value) {
+  const question = document.getElementById(questionId);
+  if (question.classList.contains('correct') || question.classList.contains('incorrect')) return;
+
+  question.querySelectorAll('.quiz-option').forEach(opt => opt.classList.remove('selected'));
+  element.classList.add('selected');
+  state.quizAnswers[questionId] = value;
+}
+
+function submitQuiz(prefix, correctAnswers) {
+  let score = 0;
+  const total = correctAnswers.length;
+
+  correctAnswers.forEach((correct, index) => {
+    const questionId = `${prefix}-${index + 1}`;
+    const question = document.getElementById(questionId);
+    const selected = state.quizAnswers[questionId];
+    const explanation = document.getElementById(`${questionId}-exp`);
+
+    if (selected === correct) {
+      question.classList.add('correct');
+      question.classList.remove('incorrect');
+      score++;
+      question.querySelectorAll('.quiz-option').forEach(opt => {
+        if (opt.querySelector('.quiz-option-text').textContent.charAt(0) === correct) {
+          opt.classList.add('correct-answer');
+        }
+      });
+    } else {
+      question.classList.add('incorrect');
+      question.classList.remove('correct');
+      question.querySelectorAll('.quiz-option').forEach(opt => {
+        const letter = opt.querySelector('.quiz-option-text').textContent.charAt(0);
+        if (letter === selected) opt.classList.add('wrong-answer');
+        if (letter === correct) opt.classList.add('correct-answer');
+      });
+    }
+
+    if (explanation) explanation.classList.add('visible');
+  });
+
+  const scoreEl = document.getElementById(`${prefix}-score`);
+  if (scoreEl) {
+    const passed = score === total;
+    scoreEl.className = `quiz-score visible ${passed ? 'pass' : 'fail'}`;
+    scoreEl.textContent = passed
+      ? `✅ 全部正确！${score}/${total}`
+      : `❌ 得分 ${score}/${total}，再看看解释吧！`;
+  }
+
+  const chapterNum = parseInt(prefix.replace('q', ''));
+  markChapterCompleted(chapterNum);
+
+  const btn = scoreEl?.previousElementSibling;
+  if (btn && btn.classList.contains('quiz-submit')) btn.disabled = true;
+}
+
+// ===== Progress Tracking =====
+function markChapterCompleted(chapterNum) {
+  state.completedChapters.add(chapterNum);
+  const check = document.getElementById(`check-${chapterNum}`);
+  if (check) check.innerHTML = '✅';
+
+  const navItem = document.querySelector(`.nav-item[data-chapter="${chapterNum}"]`);
+  if (navItem) navItem.classList.add('completed');
+
+  updateProgress();
+  saveProgress();
+}
+
+function updateProgress() {
+  const totalChapters = 14;
+  const completed = state.completedChapters.size;
+  const percentage = (completed / totalChapters) * 100;
+  document.getElementById('progressFill').style.width = `${percentage}%`;
+}
+
+function saveProgress() {
+  try {
+    localStorage.setItem('opencode-textbook-progress', JSON.stringify([...state.completedChapters]));
+  } catch (e) { /* ignore */ }
+}
+
+function loadProgress() {
+  try {
+    const saved = localStorage.getItem('opencode-textbook-progress');
+    if (saved) {
+      const chapters = JSON.parse(saved);
+      chapters.forEach(ch => {
+        state.completedChapters.add(ch);
+        const check = document.getElementById(`check-${ch}`);
+        if (check) check.innerHTML = '✅';
+        const navItem = document.querySelector(`.nav-item[data-chapter="${ch}"]`);
+        if (navItem) navItem.classList.add('completed');
+      });
+      updateProgress();
+    }
+  } catch (e) { /* ignore */ }
+}
+
+// ===== Search =====
+function buildSearchIndex() {
+  const chapters = document.querySelectorAll('.chapter');
+  const index = [];
+
+  chapters.forEach(chapter => {
+    const id = parseInt(chapter.id.replace('chapter-', ''));
+    const title = chapter.querySelector('.chapter-title')?.textContent || '';
+    const subtitle = chapter.querySelector('.chapter-subtitle')?.textContent || '';
+    const texts = [];
+
+    chapter.querySelectorAll('p, h2, h3, .callout-body, .callout-title, .code-content, td, li').forEach(el => {
+      const text = el.textContent?.trim();
+      if (text && text.length > 5) texts.push(text);
+    });
+
+    index.push({ id, title, subtitle, texts });
+  });
+
+  state.searchIndex = index;
+}
+
+function handleSearch(query) {
+  const results = document.getElementById('searchResults');
+  if (!query || query.length < 2) {
+    results.classList.remove('visible');
+    return;
+  }
+
+  if (!state.searchIndex) buildSearchIndex();
+
+  const matches = [];
+  const lowerQuery = query.toLowerCase();
+
+  state.searchIndex.forEach(chapter => {
+    if (chapter.title.toLowerCase().includes(lowerQuery)) {
+      matches.push({ chapterId: chapter.id, title: chapter.title, text: chapter.subtitle });
+      return;
+    }
+
+    for (const text of chapter.texts) {
+      if (text.toLowerCase().includes(lowerQuery)) {
+        const idx = text.toLowerCase().indexOf(lowerQuery);
+        const start = Math.max(0, idx - 30);
+        const end = Math.min(text.length, idx + query.length + 30);
+        const snippet = (start > 0 ? '...' : '') + text.substring(start, end) + (end < text.length ? '...' : '');
+        matches.push({ chapterId: chapter.id, title: chapter.title, text: snippet, query });
+        break;
+      }
+    }
+  });
+
+  if (matches.length === 0) {
+    results.innerHTML = '<div style="padding:12px;color:var(--text-muted);text-align:center;">未找到相关内容</div>';
+  } else {
+    results.innerHTML = matches.slice(0, 8).map(m => `
+      <div class="search-result-item" onclick="showChapter(${m.chapterId});document.getElementById('searchResults').classList.remove('visible');">
+        <div class="search-result-chapter">${m.title}</div>
+        <div class="search-result-text">${highlightMatch(m.text, m.query)}</div>
+      </div>
+    `).join('');
+  }
+
+  results.classList.add('visible');
+}
+
+function highlightMatch(text, query) {
+  if (!query) return text;
+  const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+  return text.replace(regex, '<mark>$1</mark>');
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-box') && !e.target.closest('.search-results')) {
+    document.getElementById('searchResults').classList.remove('visible');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault();
+    document.getElementById('searchInput').focus();
+  }
+  if (e.key === 'Escape') {
+    document.getElementById('searchResults').classList.remove('visible');
+  }
+});
+
+// ===== Init =====
+document.addEventListener('DOMContentLoaded', () => {
+  loadProgress();
+  buildSearchIndex();
+
+  const hash = window.location.hash;
+  if (hash && hash.startsWith('#chapter-')) {
+    const id = parseInt(hash.replace('#chapter-', ''));
+    if (!isNaN(id)) showChapter(id);
+  }
+});
+</script>
+
+</body>
+</html>
